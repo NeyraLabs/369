@@ -1,0 +1,5 @@
+# sha256 of monorepo files at SOURCE_COMMIT that this repository does not carry (tools/public-withheld.txt).
+# The originals are in the private audit pack. Files whose public copy differs from the original only in a few
+# short strings are not listed here (their hash would confirm guesses); their hashes are in the pack.
+dc6cfc9d60fe2437d3a920bd22d47d310a64c50dcea6c95e3413d87782780b9e  config/chain-pq-roster.json
+86c16e41c3adfde904fdaebdf78ab8ec0536eb8adcc7cca9be9913dae7141ad5  config/registry-committee.json

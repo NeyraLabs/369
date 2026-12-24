@@ -1,0 +1,8 @@
+{
+  "name": "drive369-registry-evaluator",
+  "private": true,
+  "type": "module",
+  "description": "The golden registry's evaluator kit: run on your own device (plan 044).",
+  "engines": { "node": ">=22" },
+  "dependencies": { "o1js": "2.15.0", "viem": "2.57.5" }
+}

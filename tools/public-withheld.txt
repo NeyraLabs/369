@@ -1,0 +1,12 @@
+# Monorepo files that the public repository does NOT carry, because their content names hosts or people (signed data
+# cannot be redacted without breaking the signature). tools/export.sh copies the originals from the pinned commit into
+# the private audit pack ($WITHHELD, default ../drive369-chain/withheld) at the same paths and records their sha256 in
+# audit/withheld.sha256, so an auditor holding the pack can check that the files match the commit.
+# A second field `nohash` keeps a file's sha256 out of the public list: for a file whose public copy differs from the
+# original only in a few short strings (names), the hash would let anyone confirm a guess of those strings. Those
+# hashes go to the private pack only (withheld/SHA256SUMS).
+config/chain-pq-roster.json
+config/registry-committee.json
+config/registry-publishers.json nohash
+packages/contracts/deployments/6290369-registry.json nohash
+packages/contracts/deployments/6290369-registry-v3.json nohash

@@ -1,0 +1,49 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      zk: { description: 'Also run the slow ZK circuit suite', type: boolean, default: false }
+permissions: { contents: read }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run
+  contracts:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: packages/contracts } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: '**/package-lock.json' }
+      # test/TestDrive369.ts imports src/components/city/x402.ts, whose viem is the root package's
+      - run: npm ci
+        working-directory: .
+      - run: npm ci
+      - run: npx hardhat build
+      - run: npx hardhat test nodejs test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts test/DaoChain.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts test/KernelBoardV6.ts test/RegistryAnchor.ts test/RegistryAnchorV3.ts test/Run5F4Credits.ts test/ShanghaiGuard.ts test/SignatureDomains.ts test/TestDrive369.ts test/VoiceMinterV2.ts
+      - run: BOARD=KernelBoardV5 npx hardhat test nodejs test/KernelBoardV4.ts
+  zk:
+    if: github.event_name == 'workflow_dispatch' && inputs.zk
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run test:zk
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: docker://zricethezav/gitleaks:v8.24.3
+        with: { args: 'git --no-banner --redact --config .gitleaks.toml .' }

@@ -1,0 +1,31 @@
+{
+  // The monorepo's compiler settings (tsconfig.json + tsconfig.node.json + tsconfig.fleet.json), over the exported
+  // TypeScript sources. Plain .mjs modules (deploy/explorer, fleet/ots-mirror.mjs) and the tests that import them are
+  // run by vitest, not typechecked, as in the monorepo.
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "baseUrl": ".",
+    "paths": { "@/*": ["./src/*"], "@ghostdrive/protocol": ["./packages/protocol/src/index.ts"] },
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "exactOptionalPropertyTypes": true,
+    "useUnknownInCatchVariables": true,
+    "forceConsistentCasingInFileNames": true,
+    "allowJs": false,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "types": ["node", "vite/client"]
+  },
+  "include": ["packages/protocol/src/**/*.ts", "src/**/*.ts", "scripts/**/*.ts", "fleet/**/*.ts"],
+  "exclude": ["node_modules", "**/node_modules", "packages/contracts", "fleet/__tests__/otsMirror.test.ts"]
+}

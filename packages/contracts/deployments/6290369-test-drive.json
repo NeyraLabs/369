@@ -1,0 +1,21 @@
+{
+ "$comment": "Test DRIVE on DRIVE 369 Network (TestDRIVE369 + TestDriveFaucet369): written by packages/contracts/scripts/deploy-test-drive-drive369.ts; empty until it runs.",
+ "chainId": 6290369,
+ "token": {
+  "address": "0xEC7Cba01717B0E3dE4801894D75D81F5e4fae914",
+  "tx": "0x3f1afbcd2a0c5eaf308f76ae942064f4a1943e174893edebe500d67955ca8c46",
+  "block": 137856,
+  "genesis": "0x43CcBA765fA9C92C0922B02A73dc231F042b1F9A"
+ },
+ "faucet": {
+  "address": "0xB8019A743071225cFeC6856B33c7C775F949457A",
+  "tx": "0x2abf40d20082bcfcf35048ee6dc0c984e54c194cbd8848db93c7e9623a2995c8",
+  "block": 137858,
+  "drip": "36900000000000000000",
+  "interval": 86400
+ },
+ "funded": {
+  "amount": "369000000000000000000000",
+  "tx": "0xde28d7f79dba860f273be6782c9c5f9b1f2e3ce891812ce9a9e2e1a09fe082b2"
+ }
+}

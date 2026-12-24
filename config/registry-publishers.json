@@ -1,0 +1,7 @@
+{
+  "note": "Sanitized for the public repository: the registry publishers on chain 6290369, addresses only, in the order of the monorepo file. The monorepo file is in the private audit pack with its sha256.",
+  "publishers": {
+    "publisher-1": "0x2ec38869756981ff6dae85e00e43a58586aa9307",
+    "publisher-2": "0x8b517ad8c61238af370c24a26b6f3b639d5018f9"
+  }
+}

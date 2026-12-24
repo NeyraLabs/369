@@ -1,0 +1,224 @@
+# ALLOWLIST of what tools/export.sh copies from the DRIVE369 monorepo into this repository.
+#
+# One FILE per line (no directories, no globs: every exported file is named here and reviewed), kept at the SAME path
+# as in the monorepo, so a path:line here equals the same path:line in the monorepo at the commit in SOURCE_COMMIT.
+# Lines starting with # are comments. Only blockchain technology is listed: contracts with their tests and the deploy
+# scripts and libraries they import, the post-quantum and OpenTimestamps code in packages/protocol with its closure,
+# the zero-knowledge circuits and tooling, the explorer's verification code, and the data the tests read.
+# Operational packs (host inventories, rollout and go-live shells, service units, validator hardening, permission
+# guards, stall watchdogs, fleet automation) are not exported.
+#
+# Checked by tools/export.sh: the import closure of every exported test and script must resolve inside the export
+# (tools/closure.mjs), and the result must pass the disclosure gate.
+#
+# Not exported (private audit pack, sha256 in audit/ instead): config/chain-pq-roster.json (signed rows name hosts),
+# config/registry-committee.json (signed cards name people; a sanitized fixture is written in its place by export.sh).
+# config/registry-publishers.json is exported as a sanitized fixture (same addresses, neutral key names), see export.sh.
+
+# --- Smart contracts on chain 6290369 (Hardhat 3, solc 0.8.28) ---
+packages/contracts/package.json
+packages/contracts/package-lock.json
+packages/contracts/hardhat.config.ts
+packages/contracts/tsconfig.json
+packages/contracts/contracts/credits/AgencyCredits.sol
+packages/contracts/contracts/credits/AgencyCreditsV2.sol
+packages/contracts/contracts/credits/AgencyCreditsV3.sol
+packages/contracts/contracts/credits/RetiredRole.sol
+packages/contracts/contracts/anchors/EpochAnchor.sol
+packages/contracts/contracts/anchors/EpochLeaves.sol
+packages/contracts/contracts/governance/FoundingKernel.sol
+packages/contracts/contracts/governance/RegistryTimelock.sol
+packages/contracts/contracts/governance/SignedActions.sol
+packages/contracts/contracts/governance/Voice369.sol
+packages/contracts/contracts/governance/VoiceMinter.sol
+packages/contracts/contracts/governance/VoiceMinterV2.sol
+packages/contracts/contracts/governance/VoiceMinterV3.sol
+packages/contracts/contracts/economy/KernelBoardV4.sol
+packages/contracts/contracts/economy/KernelBoardV5.sol
+packages/contracts/contracts/economy/KernelBoardV6.sol
+packages/contracts/contracts/RegistryAnchor.sol
+packages/contracts/contracts/RegistryAnchorV3.sol
+packages/contracts/contracts/testnet/drive369/TestDRIVE369.sol
+packages/contracts/contracts/testnet/drive369/TestDriveFaucet369.sol
+# test-only: a minimal Safe stand-in for the DAO v3 tests
+packages/contracts/contracts/test/SafeMock.sol
+# Safe 1.4.1 canonical artifacts, pinned by sha256 in scripts/lib/registryV3.ts
+packages/contracts/vendor-artifacts/safe-1.4.1/README.md
+packages/contracts/vendor-artifacts/safe-1.4.1/SafeL2.json
+packages/contracts/vendor-artifacts/safe-1.4.1/SafeProxyFactory.json
+packages/contracts/vendor-artifacts/safe-1.4.1/CompatibilityFallbackHandler.json
+packages/contracts/deployments/6290369-credits.json
+packages/contracts/deployments/6290369-credits-v2.json
+packages/contracts/deployments/6290369-dao.json
+packages/contracts/deployments/6290369-registry.json
+packages/contracts/deployments/6290369-registry-v3.json
+packages/contracts/deployments/6290369-test-drive.json
+# deploy and role-switch scripts (they define what was deployed, with which parameters) and the libraries they import
+packages/contracts/scripts/deploy-credits-drive369.ts
+packages/contracts/scripts/deploy-credits-v2-drive369.ts
+packages/contracts/scripts/deploy-credits-v3-drive369.ts
+packages/contracts/scripts/deploy-dao-drive369.ts
+packages/contracts/scripts/deploy-kernel-drive369.ts
+packages/contracts/scripts/deploy-registry-drive369.ts
+packages/contracts/scripts/deploy-registry-v3-drive369.ts
+packages/contracts/scripts/deploy-test-drive-drive369.ts
+packages/contracts/scripts/registry-publish.ts
+packages/contracts/scripts/registry-set-publishers.ts
+packages/contracts/scripts/registry-v3-admin.ts
+packages/contracts/scripts/rehearse-registry-v3.ts
+packages/contracts/scripts/switch-board-v5.ts
+packages/contracts/scripts/switch-dao-v3.ts
+packages/contracts/scripts/switch-voice-minter-v2.ts
+packages/contracts/scripts/lib/config.ts
+packages/contracts/scripts/lib/envFlag.ts
+packages/contracts/scripts/lib/importV2.ts
+packages/contracts/scripts/lib/registryV3.ts
+packages/contracts/scripts/lib/shanghai.ts
+packages/contracts/scripts/lib/signedSteps.ts
+packages/contracts/scripts/lib/signing.ts
+packages/contracts/test/AgencyCredits.ts
+packages/contracts/test/AgencyCreditsV2.ts
+packages/contracts/test/AgencyCreditsV3.ts
+packages/contracts/test/DaoChain.ts
+packages/contracts/test/DaoV3.ts
+packages/contracts/test/EpochAnchor.ts
+packages/contracts/test/FoundingKernel.ts
+packages/contracts/test/KernelBoardV4.ts
+packages/contracts/test/KernelBoardV6.ts
+packages/contracts/test/RegistryAnchor.ts
+packages/contracts/test/RegistryAnchorV3.ts
+packages/contracts/test/Run5F4Credits.ts
+packages/contracts/test/ShanghaiGuard.ts
+packages/contracts/test/SignatureDomains.ts
+packages/contracts/test/TestDrive369.ts
+packages/contracts/test/VoiceMinterV2.ts
+packages/contracts/test/fixtures/registry-v2-checkpoints.json
+# Base Sepolia suite parameters (public addresses): read by test/RegistryAnchor.ts
+packages/contracts/config/testnet.json
+packages/contracts/config/economy.json
+docs/ledger/epoch-anchor-vectors.json
+# application-side helpers the contract tests import (EIP-712 typed data, the test unit's network constants)
+src/components/city/x402.ts
+src/components/dao/signedActions.ts
+src/lib/testDriveNetwork.ts
+src/lib/drive369Wallet.ts
+src/types/ethereum.d.ts
+config/faucet.json
+
+# --- Post-quantum signatures on origin records (composite ML-DSA-65 + Ed25519) and their import closure ---
+packages/protocol/package.json
+packages/protocol/src/composite.ts
+packages/protocol/src/pqKey.ts
+packages/protocol/src/signed.ts
+packages/protocol/src/origin.ts
+packages/protocol/src/receipts.ts
+packages/protocol/src/identity.ts
+packages/protocol/src/leafRequest.ts
+packages/protocol/src/chunker.ts
+packages/protocol/src/cid.ts
+packages/protocol/src/padding.ts
+packages/protocol/src/messages.ts
+packages/protocol/src/crypto.ts
+packages/protocol/src/blockstore.ts
+packages/protocol/src/commonsItem.ts
+packages/protocol/src/emission.ts
+packages/protocol/src/ledger.ts
+packages/protocol/src/receiptChain.ts
+packages/protocol/src/merkle.ts
+packages/protocol/src/storageService.ts
+# public IPFS gateway reader, imported by src/components/zk/AnchorLightClient.tsx
+packages/protocol/src/gateway.ts
+# type-only imports (erased at run time, needed by the typecheck)
+packages/protocol/src/miningClaims.ts
+packages/protocol/src/miningNotes.ts
+packages/protocol/src/__tests__/composite.test.ts
+packages/protocol/src/__tests__/pqKey.test.ts
+packages/protocol/src/__tests__/pqBindingFinal.test.ts
+packages/protocol/src/__tests__/signedV2Vector.test.ts
+packages/protocol/src/__tests__/leafRequest.test.ts
+docs/test-vectors/composite-mldsa65-ed25519.json
+docs/test-vectors/signed-v2.json
+fleet/chainPq.ts
+fleet/chain-pq-keys.ts
+fleet/__tests__/chainPq.test.ts
+
+# --- Bitcoin anchoring (OpenTimestamps): proof parsing and header checks, stamping, mirror, explorer verification ---
+packages/protocol/src/ots.ts
+packages/protocol/src/__tests__/ots.test.ts
+packages/protocol/src/__tests__/fixtures/ots/1468177.txt
+packages/protocol/src/__tests__/fixtures/ots/1468177.txt.ots
+packages/protocol/src/__tests__/fixtures/ots/1573475.txt
+packages/protocol/src/__tests__/fixtures/ots/1573475.txt.ots
+packages/protocol/src/__tests__/fixtures/ots/1575351.txt
+packages/protocol/src/__tests__/fixtures/ots/1575351.txt.ots
+packages/protocol/src/__tests__/fixtures/ots/blockcypher-980881.json
+packages/protocol/src/__tests__/fixtures/ots/headers.json
+packages/protocol/src/__tests__/fixtures/ots/upgraded.ots
+fleet/origin-ots.sh
+fleet/ots-mirror.mjs
+fleet/__tests__/otsMirror.test.ts
+deploy/explorer/chain.mjs
+deploy/explorer/pq.src.mjs
+deploy/explorer/build-pq.mjs
+deploy/explorer/pq.mjs.sha256
+deploy/explorer/__tests__/bitcoinStamp.test.ts
+deploy/explorer/__tests__/otsAttestation.test.ts
+deploy/explorer/__tests__/sealCheck.test.ts
+deploy/explorer/__tests__/registryAnchor.test.ts
+deploy/explorer/__tests__/originPq.test.ts
+deploy/explorer/__tests__/fixtures/qbft-block.json
+
+# --- Zero-knowledge checkpoints (o1js) ---
+src/components/zk/AnchorLightClient.tsx
+src/components/zk/RegistryV2Program.ts
+src/components/zk/RegistryZkProgram.ts
+src/components/zk/RewardBatchProgram.ts
+src/components/zk/anchorClient.ts
+src/components/zk/commonsItem.ts
+src/components/zk/registry-v2-vk.json
+src/components/zk/registry-vk.json
+src/components/zk/registryAnchor.ts
+src/components/zk/registryAnchorAbi.ts
+src/components/zk/registryBatch.ts
+src/components/zk/registryCommittee.ts
+src/components/zk/registryEntries.ts
+src/components/zk/registryTrust.ts
+src/components/zk/registryV2.ts
+src/components/zk/reward-batch-vk.json
+src/components/zk/rewardBatch.ts
+src/components/zk/__tests__/anchorClient.test.ts
+src/components/zk/__tests__/anchorClient.zk.test.ts
+src/components/zk/__tests__/anchorFixture.ts
+src/components/zk/__tests__/commonsItem.test.ts
+src/components/zk/__tests__/commonsItemProtocol.test.ts
+src/components/zk/__tests__/forgery.zk.test.ts
+src/components/zk/__tests__/registryAnchor.test.ts
+src/components/zk/__tests__/registryBatch.zk.test.ts
+src/components/zk/__tests__/registryKit.zk.test.ts
+src/components/zk/__tests__/registryTrust.test.ts
+src/components/zk/__tests__/registryV2.zk.test.ts
+src/components/zk/__tests__/rewardBatch.zk.test.ts
+src/components/zk/__tests__/staleEndorsement.test.ts
+scripts/registry-vk.ts
+scripts/registry-batch.ts
+# run by rewardBatch.zk.test.ts (spawned, not imported)
+scripts/verify-reward-proof.ts
+scripts/registry-evaluator/README.md
+scripts/registry-evaluator/package.json
+scripts/registry-evaluator/package-lock.json
+scripts/registry-evaluator/evaluator.mjs
+scripts/registry-evaluator/evaluator.d.mts
+scripts/registry-evaluator/__tests__/batch.test.ts
+scripts/registry-evaluator/__tests__/batchPrivate.test.ts
+scripts/registry-evaluator/__tests__/defaultRpcs.test.ts
+scripts/registry-evaluator/__tests__/fakeBoard.ts
+scripts/registry-evaluator/__tests__/kit.test.ts
+config/registry/manifest.json
+docs/REGISTRY-V2.md
+docs/REWARD-PROOF.md
+
+# --- Write gateway (leaf requests into EpochLeaves) ---
+fleet/leaf-gateway-core.ts
+fleet/__tests__/leafGateway.test.ts
+docs/ledger/EPOCH-ANCHORS.md
+docs/ledger/WRITE-GATEWAY.md

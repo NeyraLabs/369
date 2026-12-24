@@ -1,0 +1,29 @@
+{
+ "chainId": 6290369,
+ "vkHash": "0x1c85abe0940221b30c9f1b6443bebe1361f4ed0e6a06058dcef4a4ea1c86925c",
+ "committeeHash": "0x002adfd07e8d2293a8427fc545d9fc4c47cf536f9d522b0d0b3c7c2ef22c1eb8",
+ "committeeHashField": "75752287152341553537129043372121419283045888227437401514852017477046247096",
+ "evaluators": [
+  "evaluator-1",
+  "evaluator-2",
+  "evaluator-3"
+ ],
+ "pastaKeys": [
+  "B62qopZ955CkwR9TvVUVpB72zPxnhYnmd9fC3cbEcDQFv29GF1EL824",
+  "B62qpfHTehzXx5z2YPg59qWUKQYzJR7JDLkmjb1U26FBupaBgfiqdvF",
+  "B62qpekieJMaJAnVN5gRxTP4hWAbqN7KVavP3mNAiECKpcTihx9vLXg"
+ ],
+ "signers": [
+  "0x63454a8E40D603A6fa0a5064299a9Bf72b557602",
+  "0xBAce41Fae32326e70c1e27A4dA45049f30cDe17a",
+  "0xe4730Dc780CfE9AE9ab9C8674766A98E7e292DB4"
+ ],
+ "threshold": 2,
+ "publisherThreshold": 2,
+ "admin": "0x43CcBA765fA9C92C0922B02A73dc231F042b1F9A",
+ "anchor": {
+  "address": "0x2a197f75f4E0a7d8E10A93176b36d62ff7A67888",
+  "tx": "0x598a574b40d73b18cdf1c8952a2eef5b23ee913862e8e5ebe0b4c0f630a80577",
+  "block": 1164153
+ }
+}

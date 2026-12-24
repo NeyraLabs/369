@@ -1,0 +1,29 @@
+{
+  "name": "drive369-network",
+  "private": true,
+  "type": "module",
+  "description": "DRIVE 369 Network (chain 6290369): post-quantum origin signatures, zero-knowledge checkpoints, Bitcoin anchoring checks. Contracts live in packages/contracts.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:zk": "vitest run -c vitest.zk.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@noble/curves": "2.4.0",
+    "@noble/hashes": "1.8.0",
+    "@noble/post-quantum": "0.7.1",
+    "o1js": "2.15.0",
+    "viem": "2.57.5"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.11",
+    "esbuild": "0.25.12",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vite": "6.4.5",
+    "vitest": "5.1.0"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "$comment": "Test DRIVE, the one testnet unit City, Office and the Wallet use, and its one-click faucet (docs/TESTNET.md). chainId 84532 = Base Sepolia (suite v6: token 0x369A\u2026c369, TestDriveFaucetV2 0x3695\u20263369, read over public RPCs); 6290369 = DRIVE 369 Network (TestDRIVE369 + TestDriveFaucet369, no gas, read through `reader`, the DAO gateway's read-only RPC; fleet/test-drive-drive369-golive.sh writes it). `url` is the relay that submits signed claims; `drip` is the drip per wallet per day the app's copy quotes.",
+  "chainId": 6290369,
+  "url": "https://relay.ghostdrive.com/faucet",
+  "address": "0xB8019A743071225cFeC6856B33c7C775F949457A",
+  "token": "0xEC7Cba01717B0E3dE4801894D75D81F5e4fae914",
+  "reader": "https://explorer.ghostdrive.com/api/dao/rpc",
+  "drip": "36.9",
+  "since": "2026-11-16T10:15:38Z"
+}

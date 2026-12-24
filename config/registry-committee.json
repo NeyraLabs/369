@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "note": "TEST FIXTURE for the public repository: three evaluator cards made with throwaway keys (scripts/registry-evaluator, names 'Test Evaluator 1-3'; the keys were discarded). This is NOT the committee RegistryAnchor on chain 6290369 was deployed with: the real file's cards name their holders and are withheld; its sha256 is in audit/withheld.sha256 and its committee hash is in packages/contracts/deployments/6290369-registry.json.",
+  "cards": [
+    {
+      "card": "drive369 registry evaluator card v1\nchain 6290369\nname Test Evaluator 1\npasta B62qpxsNMWrgHrLwyYbneMeCxMXQ1S4urmPewBVmicUWFRfXengVPnf\nevm 0x3552348267a5e285f873cc71e83790fe7b5cc622\nmade 2026-12-20\n",
+      "pastaSig": "7mX3BEgCz4d5y5MbB4sDoRvLwn78t8SuguGYgpmymhEDzG1S676d69Zbhov5owk9R48Hb4Dq85rK7njSVJTum3WaFNF9ux49",
+      "evmSig": "0x40adc72dde7eaeb93a2e1e92e9545f5576326cc3f1ef8a676a72eaf9a6774dbb0377625252313dc95fa851e0b1c54dd9a6fd889dd4a78b48db13ed9cb42c56461b"
+    },
+    {
+      "card": "drive369 registry evaluator card v1\nchain 6290369\nname Test Evaluator 2\npasta B62qnVC1EtRzBZKbecmyXe4TxPrFaaQQSXMNV7sPR4KzAQPRmwBQR68\nevm 0xee16daa108d4571362d9b88f4e870c27c137416b\nmade 2026-12-20\n",
+      "pastaSig": "7mXEkm8zjtcBtD5YaDVST5F496hmvs36dNR2PEToYzwTQ3UghMmmBdaoeHRzEN7bDQHn939mCf8WTJRdEka7ckoUEc9ZjSkb",
+      "evmSig": "0x6523f0e89f1dd7d6a0be6214e3ee9cd9e4893244972062f3df5f611b3335d5ad67f791e8daeed6e9f12293185484981add8a4b596c395d67e0a63d9a2755063e1c"
+    },
+    {
+      "card": "drive369 registry evaluator card v1\nchain 6290369\nname Test Evaluator 3\npasta B62qooZ3mwwjdwbuU7iXhzdPXpNcHxUHkbtSie2Xz6y6HjAXACUnWDw\nevm 0xa098aa5324e6ad9cc8ba8ade71ec99ceb7eda26d\nmade 2026-12-20\n",
+      "pastaSig": "7mXKeFPjM5kzQwc81WUptDhvnwfGSaTBeqxXXHiDNTsjyY7kLSFnySTnV8BZAWoVZWehwnimoo6AZTC7Za43ETrjxW7AGNoo",
+      "evmSig": "0x04771f14671f1b8f1443988dd095f0c0d50cf1e70760a73b52f7f6da5567370d0628da2cfa68d2db6a66eb168e751a2477b99e6effa420ffa86c1f78361c74441b"
+    }
+  ]
+}

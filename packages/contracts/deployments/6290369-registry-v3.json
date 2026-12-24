@@ -1,0 +1,66 @@
+{
+ "chainId": 6290369,
+ "contract": "RegistryAnchorV3",
+ "vkHash": "0x090a820a6cbd9b30741df69affeadeef5c89e24071db44d4b046a118edf89054",
+ "committeeHash": "0x002adfd07e8d2293a8427fc545d9fc4c47cf536f9d522b0d0b3c7c2ef22c1eb8",
+ "committeeHashField": "75752287152341553537129043372121419283045888227437401514852017477046247096",
+ "evaluators": [
+  "evaluator-1",
+  "evaluator-2",
+  "evaluator-3"
+ ],
+ "pastaKeys": [
+  "B62qopZ955CkwR9TvVUVpB72zPxnhYnmd9fC3cbEcDQFv29GF1EL824",
+  "B62qpfHTehzXx5z2YPg59qWUKQYzJR7JDLkmjb1U26FBupaBgfiqdvF",
+  "B62qpekieJMaJAnVN5gRxTP4hWAbqN7KVavP3mNAiECKpcTihx9vLXg"
+ ],
+ "signers": [
+  "0x63454a8E40D603A6fa0a5064299a9Bf72b557602",
+  "0xBAce41Fae32326e70c1e27A4dA45049f30cDe17a",
+  "0xe4730Dc780CfE9AE9ab9C8674766A98E7e292DB4"
+ ],
+ "threshold": 2,
+ "publishers": [
+  "0x2Ec38869756981ff6dAe85E00e43A58586Aa9307",
+  "0x8b517AD8c61238aF370C24a26b6F3b639D5018F9"
+ ],
+ "publisherThreshold": 2,
+ "safeOwners": [
+  "0xf38f9CFea8Cc7004fb35e012856A1391f720fE48"
+ ],
+ "safeThreshold": 1,
+ "timelockDelay": 259200,
+ "deployer": "0x43CcBA765fA9C92C0922B02A73dc231F042b1F9A",
+ "pending": {},
+ "safeSingleton": {
+  "address": "0x87C23fB9bcC2061F6295ab8F517679aB79b2A07F",
+  "tx": "0x63a854ea784210d10b75a408fb5acaa75bfaa38db3898d8c67ee6e7e4ee38a20",
+  "block": 1753511
+ },
+ "safeFactory": {
+  "address": "0x5D92525714daAea010a44cA67718e07C6352eB45",
+  "tx": "0x59b6130e1f5cb30c2556030eb4bdee1d2c533d5074780c236bdda19bb36a7cfc",
+  "block": 1753513
+ },
+ "safeFallbackHandler": {
+  "address": "0xf50F95f19035C08E0E59F3843ca016B7Ea07b34d",
+  "tx": "0x137533b75107e501d109048f03ac7d03108ee1fdb9d5f22da2c68e4dbc3dbcac",
+  "block": 1753515
+ },
+ "safe": {
+  "address": "0x8eC9BBd44CC7775748B745c449E0f223a4b27334",
+  "tx": "0x325a8d54cb6b89f65ae20e26700954841900a58f32612407f858f8a9d0731a4e",
+  "block": 1753517
+ },
+ "timelock": {
+  "address": "0xb1d789896De4f5f296a253Fb6E3895f900bb951A",
+  "tx": "0xbb3c119cc0417fa543f2ec7e20709edbe08995a8f3c7e9922d362368fe763283",
+  "block": 1753520
+ },
+ "anchor": {
+  "address": "0xf0DfB18A77c2A195a03760282b13225D0717E3C3",
+  "tx": "0x7830f9b55ab783ae0189295bf0ec12a26549988aec4d71b2d381429c22780197",
+  "block": 1753522
+ },
+ "admin": "0xb1d789896De4f5f296a253Fb6E3895f900bb951A"
+}

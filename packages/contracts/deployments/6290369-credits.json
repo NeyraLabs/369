@@ -1,0 +1,23 @@
+{
+  "chainId": 6290369,
+  "contract": "AgencyCredits",
+  "issuer": "0xcCe32c132fC7bE0ACec7920790d845C894E8aFd4",
+  "meter": "0x23c3BCFf500068F0a1bd1a20D0aE051A33bfDCB1",
+  "at": "2026-11-13T10:27:35.361Z",
+  "nonce": 0,
+  "status": "done",
+  "tx": "0xb40d6506b1a5925eddc1bd137f2003b8117a3b486d975aac5458ca90068ecc00",
+  "address": "0x813ca7ac5eb806feed2facb0bf9bdf53f83bd166",
+  "block": 8729,
+  "agency": {
+    "id": "0xddba7db1c1d1ea256f64a7dec46b89811da05c860ff51c5cd9bdf99da2a47170",
+    "name": "pilot-agency",
+    "admin": "0x15fF3Ff4960f07b4437e49a29a671a9b6F9E4AF8",
+    "label": "Pilot agency (test)",
+    "trial": "369000",
+    "steps": {
+      "createAgency": "0xbd5b893a484a4fbfb03ca7a0f9aa7da8ef1ab6db448ee7b0434e1e542580679e block 8731",
+      "issue": "0xa86c8ad1878b3e640a79b9837e20e86e075223b2d6acdd3b97887a85ff6c7638 block 8733"
+    }
+  }
+}
