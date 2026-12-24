@@ -52,6 +52,7 @@ priority claim (whitepaper §9.1) needs. The contract stores the proof hash; the
 ```sh
 npx tsx scripts/registry-vk.ts                 # recompute pinned keys after a circuit or o1js change
 npm run test:zk                                 # v1 forgery + v2 quorum, chaining and attacks (about 7 min)
+npx tsx scripts/verify-checkpoint.ts --checkpoint <proofHash>.json   # check one checkpoint: no chain, no key, no server
 WRITE_FIXTURES=1 npm run test:zk                # refresh the real checkpoints used by the contract tests
 cd packages/contracts && npm test               # the contracts on the Hardhat EVM
 ```
@@ -92,12 +93,11 @@ RegistryAnchor, where `setPublisher(p, false)` stops `p` from publishing again, 
 `endorsements[id]`. An endorsement that `p` already made for a pending checkpoint still counts towards
 `publisherThreshold`. The next publisher that publishes the same arguments can then anchor that checkpoint with no
 second endorsement from a current publisher. The anchor on chain 369 is not changed for this. Instead:
-- `scripts/registry-publish.ts` counts, for this checkpoint, only endorsements from recorded publishers that are
-  publishers now (`config/registry-publishers.json`, read from the anchor). It refuses to send when its own call would
-  complete the checkpoint only with an endorsement from anyone else (`staleEndorsementProblem`).
-- This check reads the chain a few seconds before the call is mined, so a removal in that window is not seen. A
-  publisher added on chain but missing from `config/registry-publishers.json` counts as not current, so the tool
-  refuses rather than accepts (keep the file and the anchor in step: a change goes through the Safe and the 72 h timelock, `docs/ops/REGISTRY-ADMIN.md`).
+- `RegistryAnchorV3` voids endorsements itself on every admin change, and `scripts/registry-publish.ts` now publishes only
+  there. For the first anchor the script counted only endorsements from current publishers (`staleEndorsementProblem`).
+- That check read the chain a few seconds before the call was mined, so a removal in that window was not seen. Publishers
+  change only through the Safe and the 72 h timelock (`docs/ops/REGISTRY-ADMIN.md`); keep `config/registry-publishers.json` in
+  step with the anchor for the tools that list them.
 - When a publisher is removed because its key is in doubt, run a new batch: a new proof makes a new checkpoint id, so
   nothing that publisher endorsed counts for it.
 

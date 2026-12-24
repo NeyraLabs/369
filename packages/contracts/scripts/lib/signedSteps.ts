@@ -52,8 +52,21 @@ export async function assertChain(pub: PublicClient): Promise<void> {
   if (Number(await pub.getChainId()) !== CHAIN_ID) throw new Error(rehearse ? 'REHEARSE needs a local chain (31337)' : 'not DRIVE 369 Network');
 }
 
-export type Sent = { raw: Hex; hash: Hex; nonce: number; from: Address; block?: number };
-export type StepRecord = { steps: Record<string, Sent> };
+/** `since`: the chain's height when the step was signed, so whatever used its nonce can be found. */
+export type Sent = { raw: Hex; hash: Hex; nonce: number; from: Address; since?: number; block?: number };
+/**
+ * `reverted`: steps the chain mined and refused. `replaced`: steps whose nonce another mined transaction used (`by`).
+ * Neither changed anything, their nonce is spent, and so they can never land any more.
+ */
+export type StepRecord = { steps: Record<string, Sent>; reverted?: (Sent & { name: string })[]; replaced?: (Sent & { name: string; by: Hex })[] };
+
+/** Whether an error reads as the contract refusing the call, rather than a node that could not be reached. Used for what is said and retried, never to decide that a signed step is void. */
+export const isRevert = (e: unknown): boolean => {
+  for (let x = e as { name?: string; message?: string; cause?: unknown } | undefined; x; x = x.cause as typeof x) {
+    if (x.name === 'ExecutionRevertedError' || /execution reverted|reverted with/i.test(x.message ?? '')) return true;
+  }
+  return false;
+};
 
 /**
  * Runs named steps once each. `save` writes the whole record; the steps live in `rec.steps`. Nothing else may send from
@@ -61,15 +74,44 @@ export type StepRecord = { steps: Record<string, Sent> };
  */
 export function stepper(pub: PublicClient, send: (raw: Hex) => Promise<unknown>, rec: StepRecord, save: () => void) {
   const nonceOf = async (who: Address, tag: 'pending' | 'latest') => Number(await pub.getTransactionCount({ address: who, blockTag: tag }));
+  /**
+   * The mined transaction that used a step's nonce, found in the blocks since it was signed; null if there is none yet.
+   * Only this settles that a step can never land: a nonce count and a missing receipt may come from two different nodes.
+   */
+  const usedBy = async (t: Sent): Promise<Hex | null> => {
+    if (t.since === undefined) return null;
+    const head = Number(await pub.getBlockNumber({ cacheTime: 0 }));
+    for (let from = t.since; from <= head; from += 20) {
+      const blocks = await Promise.all(Array.from({ length: Math.min(20, head - from + 1) }, (_, i) => pub.getBlock({ blockNumber: BigInt(from + i), includeTransactions: true })));
+      for (const b of blocks) for (const x of b.transactions) if (x.from.toLowerCase() === t.from.toLowerCase() && x.nonce === t.nonce) return x.hash;
+    }
+    return null;
+  };
   const land = async (name: string): Promise<TransactionReceipt> => {
     const t = rec.steps[name]!;
     // a node that has the bytes answers "known"; one that mined them, "nonce too low"
     try { await send(t.raw); } catch (e) { if (!/known|nonce too low|already/i.test(String((e as Error).message))) throw e; }
-    const r = await pub.waitForTransactionReceipt({ hash: t.hash, timeout: 90_000 }).catch(async (e) => {
-      if (await nonceOf(t.from, 'pending') > t.nonce) throw new Error(`${name}: nonce ${t.nonce} of ${t.from} was used by another transaction than ${t.hash}, or it is still waiting: stop and look`);
-      throw e;
-    });
-    if (r.status !== 'success') throw new Error(`${name} reverted (${t.hash}): look at why before anything else; the record keeps it (delete the step from the record to sign it afresh)`);
+    let r = await pub.waitForTransactionReceipt({ hash: t.hash, timeout: 90_000 }).catch((e: Error) => e);
+    // viem also answers with the receipt of a transaction that took this one's nonce: that is not this step
+    if (r instanceof Error || r.transactionHash.toLowerCase() !== t.hash.toLowerCase()) {
+      const by = await usedBy(t);
+      if (!by) throw r instanceof Error && await nonceOf(t.from, 'pending') <= t.nonce ? r : new Error(`${name} (${t.hash}) is not mined, and its nonce ${t.nonce} of ${t.from} looks used or waiting: run again in a minute; if this stays, look at what that account sent`);
+      if (by.toLowerCase() !== t.hash.toLowerCase()) {
+        (rec.replaced ??= []).push({ ...t, name, by });
+        delete rec.steps[name];
+        save();
+        throw new Error(`${name} never ran: another transaction of ${t.from}, ${by}, used its nonce ${t.nonce}. Find out who sent it: if it was not you, the key is copied. Then run the stage again: it signs the step afresh if it is still needed`);
+      }
+      r = await pub.getTransactionReceipt({ hash: t.hash });
+    }
+    if (r.status !== 'success') {
+      // mined and refused (a time window that passed while it waited, say): it changed nothing and its nonce is spent, so
+      // the same bytes can never land. Only then may the step be signed afresh, by the next run and if still needed
+      (rec.reverted ??= []).push({ ...t, name, block: Number(r.blockNumber) });
+      delete rec.steps[name];
+      save();
+      throw new Error(`${name} reverted in block ${r.blockNumber} (${t.hash}) and changed nothing. Look at why; then run the stage again: it signs the step afresh if it is still needed`);
+    }
     t.block = Number(r.blockNumber);
     save();
     console.log(`  ${name} → block ${r.blockNumber}`);
@@ -88,15 +130,20 @@ export function stepper(pub: PublicClient, send: (raw: Hex) => Promise<unknown>,
       if (t?.block !== undefined) return pub.getTransactionReceipt({ hash: t.hash });
       if (!t) {
         if (unlanded().length) throw new Error(`${unlanded().join(', ')} signed but not landed: run again`);
+        // read before the nonces, less a margin: a node behind the others may give the nonce, and another the height
+        const since = Math.max(0, Number(await pub.getBlockNumber({ cacheTime: 0 })) - 1_000);
         const nonce = await nonceOf(signer.address, 'pending');
         if (nonce !== await nonceOf(signer.address, 'latest')) throw new Error(`${signer.address} has a transaction waiting: let it land, run again`);
+        // a node behind the others can answer with a nonce that a step of this record has already used
+        const used = [...Object.values(rec.steps), ...(rec.reverted ?? []), ...(rec.replaced ?? [])].filter((x) => x.from.toLowerCase() === signer.address.toLowerCase()).map((x) => x.nonce);
+        if (used.some((n) => n >= nonce)) throw new Error(`the node answers nonce ${nonce} for ${signer.address}, which this record has already used: the node is behind, run again in a minute`);
         // simulated first: a step that would revert (too early, wrong key) is never signed, so its nonce is never spent
         await pub.call({ account: signer.address, data, gas, ...(to ? { to } : {}) }).catch((e: Error) => {
-          throw new Error(`${name} would revert, nothing was signed: ${(e as { shortMessage?: string }).shortMessage ?? e.message}`);
+          throw new Error(`${name} ${isRevert(e) ? 'would revert' : 'could not be simulated'}, nothing was signed: ${(e as { shortMessage?: string }).shortMessage ?? e.message}`);
         });
         // the network takes no gas price; a local rehearsal chain is started with base fee zero as well
         const raw = await signer.signTransaction({ chainId: CHAIN_ID, type: 'legacy', nonce, gas, gasPrice: 0n, data, ...(to ? { to } : {}) });
-        rec.steps[name] = { raw, hash: keccak256(raw), nonce, from: signer.address };
+        rec.steps[name] = { raw, hash: keccak256(raw), nonce, from: signer.address, since };
         save();
       }
       return land(name);

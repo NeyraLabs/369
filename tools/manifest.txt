@@ -79,16 +79,19 @@ packages/contracts/scripts/lib/signing.ts
 packages/contracts/test/AgencyCredits.ts
 packages/contracts/test/AgencyCreditsV2.ts
 packages/contracts/test/AgencyCreditsV3.ts
+packages/contracts/test/ChainInvariants.ts
 packages/contracts/test/DaoChain.ts
 packages/contracts/test/DaoV3.ts
 packages/contracts/test/EpochAnchor.ts
 packages/contracts/test/FoundingKernel.ts
 packages/contracts/test/KernelBoardV4.ts
 packages/contracts/test/KernelBoardV6.ts
+packages/contracts/test/OrganizationKeys.ts
 packages/contracts/test/RegistryAnchor.ts
 packages/contracts/test/RegistryAnchorV3.ts
 packages/contracts/test/Run5F4Credits.ts
 packages/contracts/test/ShanghaiGuard.ts
+packages/contracts/test/SignedSteps.ts
 packages/contracts/test/SignatureDomains.ts
 packages/contracts/test/TestDrive369.ts
 packages/contracts/test/VoiceMinterV2.ts
@@ -125,6 +128,7 @@ packages/protocol/src/emission.ts
 packages/protocol/src/ledger.ts
 packages/protocol/src/receiptChain.ts
 packages/protocol/src/merkle.ts
+packages/protocol/src/pinning.ts
 packages/protocol/src/storageService.ts
 # public IPFS gateway reader, imported by src/components/zk/AnchorLightClient.tsx
 packages/protocol/src/gateway.ts
@@ -198,9 +202,11 @@ src/components/zk/__tests__/registryKit.zk.test.ts
 src/components/zk/__tests__/registryTrust.test.ts
 src/components/zk/__tests__/registryV2.zk.test.ts
 src/components/zk/__tests__/rewardBatch.zk.test.ts
+src/components/zk/__tests__/verifyCheckpoint.zk.test.ts
 src/components/zk/__tests__/staleEndorsement.test.ts
 scripts/registry-vk.ts
 scripts/registry-batch.ts
+scripts/verify-checkpoint.ts
 # run by rewardBatch.zk.test.ts (spawned, not imported)
 scripts/verify-reward-proof.ts
 scripts/registry-evaluator/README.md

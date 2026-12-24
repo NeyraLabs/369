@@ -32,6 +32,7 @@ contract, `packages/contracts/test/Run5F4Credits.ts` and `test/DaoV3.ts`.
 | 9 | [09-TESTING.md](09-TESTING.md) | Build and test commands, results, coverage, static analysis, CI |
 | 10 | [10-DEPLOYMENTS.md](10-DEPLOYMENTS.md) | Contract addresses on the reference testnet, with status |
 | 11 | [11-KEYS-AND-CUSTODY.md](11-KEYS-AND-CUSTODY.md) | Every key: algorithm, powers, storage, replacement, loss and theft |
+| 12 | [12-ORGANIZATION-KEYS.md](12-ORGANIZATION-KEYS.md) | An organisation or government with its own keys: how many, who holds them, setup, loss and theft, what is tested |
 | — | [GLOSSARY.md](GLOSSARY.md) | Terms and abbreviations |
 
 ## Source pin

@@ -89,6 +89,19 @@ process.stdout.write(out.split('\n').filter((l) => /^ {2}(ok|FAIL)/.test(l)).map
 ok('deploy: every read-back holds', !/FAIL/.test(out) && /anchor eip712Domain\(\) runs/.test(out));
 const again = tsx('deploy-registry-v3-drive369.ts', deployEnv);
 ok('a second run sends nothing and reads everything back again', /done {11}anchor at/.test(again) && !/FAIL/.test(again));
+// an organisation's own layout, by the same pack: 3 of 5 administrators, and a separate oversight Safe 2 of 3
+{
+  const person = (n: number): Address => privateKeyToAccount(keccak256(toHex(`rehearsal person ${n}`))).address;
+  const orgRecord = join(dir, 'record-org.json');
+  const org = { ...deployEnv, REHEARSAL_RECORD: orgRecord, SAFE_OWNERS: [1, 2, 3, 4, 5].map(person).join(), SAFE_THRESHOLD: '3', OVERSIGHT_OWNERS: [6, 7, 8].map(person).join(), OVERSIGHT_THRESHOLD: '2' };
+  ok('organisation: an administrator cannot also oversee', /must not be those who can stop it/.test(fails(() => tsx('deploy-registry-v3-drive369.ts', { ...org, OVERSIGHT_OWNERS: [5, 6, 7].map(person).join() }, '--check'))));
+  ok('organisation: oversight by one key is refused', /at least 2/.test(fails(() => tsx('deploy-registry-v3-drive369.ts', { ...org, OVERSIGHT_THRESHOLD: '1' }, '--check'))));
+  const o = tsx('deploy-registry-v3-drive369.ts', org);
+  ok('organisation: 3 of 5 administer, 2 of 3 oversee, no single person can cancel', !/FAIL/.test(o) && /ok {3}timelock: no single person can cancel/.test(o) && /ok {3}oversight Safe: owners and threshold/.test(o));
+  const o2 = tsx('deploy-registry-v3-drive369.ts', org);
+  ok('organisation: a second run sends nothing', /done {11}oversightSafe at/.test(o2) && !/FAIL/.test(o2));
+  ok('organisation: the record cannot be taken for a deployment without oversight', /made for another/.test(fails(() => tsx('deploy-registry-v3-drive369.ts', { ...org, OVERSIGHT_OWNERS: '', OVERSIGHT_THRESHOLD: '' }))));
+}
 const record = JSON.parse(readFileSync(recordFile, 'utf8')) as { anchor: { address: Address }; timelock: { address: Address }; safe: { address: Address }; signers: Address[]; committeeHashField: string };
 const anchor = record.anchor.address;
 const abi = (JSON.parse(readFileSync(new URL('../artifacts/contracts/RegistryAnchorV3.sol/RegistryAnchorV3.json', import.meta.url), 'utf8')) as { abi: Abi }).abi;
@@ -113,22 +126,38 @@ const batch = await runBatch({
 });
 ok(`a real batch proves 2 entries against the pinned key ${PINNED_V2_VK.hash.slice(0, 12)}… (${Math.round((Date.now() - t0) / 1000)} s)`, batch.folded === 2 && batch.checkpoint.count === '2');
 const a = batch.publishArgs;
+// REHEARSAL_KEEP=<dir>: keep the public checkpoint and committee there, so other machines can verify the same proof
+if (process.env.REHEARSAL_KEEP) {
+  writeFileSync(join(process.env.REHEARSAL_KEEP, 'checkpoint.json'), JSON.stringify(batch.checkpoint));
+  writeFileSync(join(process.env.REHEARSAL_KEEP, 'committee.json'), JSON.stringify({ version: 1, cards }));
+}
 
 // 4. two evaluators sign the checkpoint with the kit
-const signCp = (i: number) => ({ name: `evaluator-${i}`, body: JSON.parse(kit(homes[i]!, 'sign-checkpoint', '--manifest', manifestFile, '--anchor', anchor, '--head', a.head, '--count', a.count, '--base-head', a.baseHead, '--base-count', a.baseCount, '--proof-hash', a.proofHash, '--yes')) as unknown });
+const signCp = (i: number) => {
+  const text = kit(homes[i]!, 'sign-checkpoint', '--manifest', manifestFile, '--anchor', anchor, '--head', a.head, '--count', a.count, '--base-head', a.baseHead, '--base-count', a.baseCount, '--proof-hash', a.proofHash, '--yes');
+  const path = join(dir, `checkpoint-signature-${i}.json`); writeFileSync(path, text);
+  return { name: `evaluator-${i}`, path, body: JSON.parse(text) as unknown };
+};
 const args = { head: a.head, count: BigInt(a.count), baseHead: a.baseHead, baseCount: BigInt(a.baseCount), proofHash: a.proofHash };
-const sigs = await checkpointSignatures(anchor, record.signers, args, [signCp(0), signCp(1)]);
+const signed = [signCp(0), signCp(1)];
+const sigs = await checkpointSignatures(anchor, record.signers, args, signed);
 ok('two evaluators signed the checkpoint with the kit (EIP-712 version 3)', sigs.length === 2);
 
-// 5. the publishers: each verifies the proof first, as registry-publish.ts does; the first endorses, the second anchors
+// 5. the publishers: each runs registry-publish.ts, the script they run for real; the first endorses, the second anchors
 ok('the checkpoint verifies against the pinned key, committee and E2', (await verifyCheckpointV2(batch.checkpoint, record.committeeHashField, batch.checkpoint.proofHash, 2)).length === 0);
-const publish = async (who: typeof pubA) => {
-  const w = createWalletClient({ account: who, chain, transport: http(RPC) });
-  const hash = await w.writeContract({ address: anchor, abi, functionName: 'publish', args: [args.head, args.count, args.baseHead, args.baseCount, args.proofHash, sigs], chain });
-  return (await pub.waitForTransactionReceipt({ hash })).status;
-};
-ok('publisher A endorses', await publish(pubA) === 'success' && await pub.readContract({ address: anchor, abi, functionName: 'checkpointCount' }) === 0n);
-ok('publisher B anchors it', await publish(pubB) === 'success' && await pub.readContract({ address: anchor, abi, functionName: 'checkpointCount' }) === 1n);
+const checkpointFile = join(dir, 'checkpoint.json'); writeFileSync(checkpointFile, JSON.stringify(batch.checkpoint));
+const publishEnv = { REHEARSAL: '1', DRIVE369_RPC: RPC, REHEARSAL_MANIFEST_FILE: manifestFile, REHEARSAL_RECORD: recordFile };
+const publish = (key: string, ...more: string[]) => tsx('registry-publish.ts', { ...publishEnv, PUBLISHER_KEY_FILE: key }, '--checkpoint', checkpointFile, '--sigs', signed.map((x) => x.path).join(), ...more);
+const keyA = keyFile('publisher-a.key', KEYS[2]); const keyB = keyFile('publisher-b.key', KEYS[3]);
+const count = () => pub.readContract({ address: anchor, abi, functionName: 'checkpointCount' });
+ok('the publishing script refuses one evaluator\'s signature', fails(() => tsx('registry-publish.ts', { ...publishEnv, PUBLISHER_KEY_FILE: keyA }, '--checkpoint', checkpointFile, '--sigs', signed[0]!.path)) !== '');
+const other = join(dir, 'other-manifest.json'); writeFileSync(other, JSON.stringify({ ...manifest, entries: [] }));
+ok('the publishing script refuses a checkpoint that is not the manifest\'s', /not the manifest's/.test(fails(() => tsx('registry-publish.ts', { ...publishEnv, REHEARSAL_MANIFEST_FILE: other, PUBLISHER_KEY_FILE: keyA }, '--checkpoint', checkpointFile, '--sigs', signed.map((x) => x.path).join()))));
+ok('publisher A: --check sends nothing', /check only/.test(publish(keyA, '--check')) && await count() === 0n);
+ok('publisher A endorses', /^endorsed/m.test(publish(keyA)) && await count() === 0n);
+ok('publisher A again: nothing is sent', /already endorsed/.test(publish(keyA)) && await count() === 0n);
+ok('publisher B anchors it', /^anchored: checkpoint count 2/m.test(publish(keyB)) && await count() === 1n);
+ok('publisher B again: nothing is sent', /anchored already/.test(publish(keyB)) && await count() === 1n);
 
 // 6. the light client reads it back and verifies the SNARK
 const blocks = new MemoryBlockstore();

@@ -117,3 +117,4 @@ transparent setup, so there is no trusted-setup secret to protect.
 
 Before real value depends on the chain: hardware-backed keys for validators and admin roles, a Safe with several signers,
 evaluators and validators held by independent organisations, and a rehearsed rotation of every key above.
+[12](12-ORGANIZATION-KEYS.md) sets this out for an organisation that holds its own keys: how many, who, and what is tested.

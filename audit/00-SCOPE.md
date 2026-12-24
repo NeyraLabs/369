@@ -79,11 +79,11 @@ replace or retire contracts in the table above when deployed, and their deployme
 | `packages/contracts/contracts/governance/RegistryTimelock.sol` | 34 | 19 | shanghai | Live since 2026-12-24 (72 h admin of RegistryAnchorV3) |
 | **Total** | **2,463** | **≈1,810** | | |
 
-Their deployment and switch scripts (priority 2): `scripts/deploy-credits-v3-drive369.ts` (381 / 279),
-`scripts/deploy-registry-v3-drive369.ts` (206 / 151), `scripts/switch-dao-v3.ts` (577 / 453),
-`scripts/registry-v3-admin.ts` (166 / 115), `scripts/rehearse-registry-v3.ts` (182 / 134), and the libraries
-`scripts/lib/shanghai.ts` (opcode and size guard, 116 / 67), `scripts/lib/registryV3.ts` (124 / 84),
-`scripts/lib/importV2.ts` (40 / 23), `scripts/lib/signedSteps.ts` (124 / 90), all under `packages/contracts/`.
+Their deployment and switch scripts (priority 2): `scripts/deploy-credits-v3-drive369.ts` (435 / 316),
+`scripts/deploy-registry-v3-drive369.ts` (221 / 162), `scripts/switch-dao-v3.ts` (577 / 453),
+`scripts/registry-v3-admin.ts` (168 / 117), `scripts/rehearse-registry-v3.ts` (211 / 161), and the libraries
+`scripts/lib/shanghai.ts` (opcode and size guard, 116 / 67), `scripts/lib/registryV3.ts` (139 / 94),
+`scripts/lib/importV2.ts` (40 / 23), `scripts/lib/signedSteps.ts` (171 / 121), all under `packages/contracts/`.
 `contracts/test/SafeMock.sol` is a test stand-in, not in scope.
 
 Compiler settings: `packages/contracts/hardhat.config.ts:11-40` (default `cancun`; every contract for chain 6290369 except the
@@ -101,7 +101,7 @@ Deployment and role-switch scripts (priority 2; they define what was deployed an
 | `packages/contracts/scripts/deploy-test-drive-drive369.ts` | 105 | 80 |
 | `packages/contracts/scripts/switch-board-v5.ts` | 80 | 63 |
 | `packages/contracts/scripts/switch-voice-minter-v2.ts` | 156 | 122 |
-| `packages/contracts/scripts/registry-publish.ts` | 115 | 79 |
+| `packages/contracts/scripts/registry-publish.ts` | 105 | 66 |
 | `packages/contracts/scripts/registry-set-publishers.ts` | 42 | 30 |
 | `packages/contracts/scripts/lib/signing.ts` | 105 | 85 |
 | `packages/contracts/deployments/6290369-*.json` (6 records) | — | — |

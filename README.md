@@ -83,7 +83,9 @@ threshold; the evaluators and the prover do see them. An anchor contract on chai
 pinned verification key can check the SNARK.
 No checkpoint exists yet. The first anchor (`RegistryAnchor`) pins the previous version of the circuit and is replaced by
 `RegistryAnchorV3`, deployed on 2026-12-24 for the current circuit. Its admin is a `RegistryTimelock` (72 h minimum delay) behind a Safe with
-one signer today. The first checkpoint follows when the first DAO proposal is adopted.
+one signer today. The DAO has adopted its first proposal, so the first checkpoint now waits for
+two evaluators to score and sign that entry. The steps after that have been rehearsed with real proofs, made-up entries and throwaway keys on a local chain: one node of the network made the proof and several
+verified it ([audit/05](audit/05-ZK-CHECKPOINTS.md)).
 
 Code: `src/components/zk/`, `scripts/registry-evaluator/`, `packages/contracts/contracts/RegistryAnchor.sol`,
 `RegistryAnchorV3.sol` ·
@@ -158,7 +160,8 @@ adversaries: [audit/08-THREAT-MODEL.md](audit/08-THREAT-MODEL.md).
 | Evaluator | Pasta (Schnorr) + secp256k1 | ZK registry entries and checkpoints | No |
 
 What each key can do, where it is kept, how it is replaced, and what happens if it is lost or stolen:
-[audit/11-KEYS-AND-CUSTODY.md](audit/11-KEYS-AND-CUSTODY.md).
+[audit/11-KEYS-AND-CUSTODY.md](audit/11-KEYS-AND-CUSTODY.md). For a government or another organisation that holds its own
+keys, with several people behind each decision: [audit/12-ORGANIZATION-KEYS.md](audit/12-ORGANIZATION-KEYS.md).
 
 ## What is live, and what is not
 
@@ -168,7 +171,7 @@ What each key can do, where it is kept, how it is replaced, and what happens if 
 | Composite post-quantum signatures on origin records | **Live** |
 | Hourly Bitcoin stamps, and the explorer's check of them against Bitcoin block headers | **Live** |
 | Contracts `AgencyCreditsV2`, `Voice369`, `VoiceMinterV2`, `KernelBoardV5`, `TestDRIVE369` and its faucet | **Live** |
-| ZK registry checkpoints | **Built · tested**, 0 checkpoints; `RegistryAnchorV3` and its `RegistryTimelock` are deployed since 2026-12-24, the first adopted proposal is awaited |
+| ZK registry checkpoints | **Built · tested**, 0 checkpoints; `RegistryAnchorV3` and its `RegistryTimelock` are deployed since 2026-12-24, the first entry waits for its evaluators |
 | `VoiceMinterV3`, `KernelBoardV6`, `AgencyCreditsV3`, `RetiredRole`, `RetiredGuardian` | **Built · tested**, not deployed, under final review |
 | Write gateway and `EpochLeaves`; `EpochAnchor`; reward-batch circuit | **Built · tested**, not deployed |
 | Post-quantum signatures for chain transactions and block seals | **Planned**, needs support in the client |
@@ -186,6 +189,7 @@ Read [audit/01-WHAT-WE-BUILT.md](audit/01-WHAT-WE-BUILT.md) first (15 minutes), 
 | Contracts, successors (the registry pair is deployed) | `RegistryAnchorV3.sol`, `governance/RegistryTimelock.sol`, `governance/VoiceMinterV3.sol`, `economy/KernelBoardV6.sol`, `credits/AgencyCreditsV3.sol` | `RegistryAnchorV3.ts`, `DaoV3.ts`, `AgencyCreditsV3.ts`, `Run5F4Credits.ts` | [04](audit/04-CONTRACTS.md#the-successors) |
 | Post-quantum signatures | `packages/protocol/src/composite.ts`, `pqKey.ts`, `signed.ts`, `origin.ts` | `packages/protocol/src/__tests__/` | [06](audit/06-POST-QUANTUM-SIGNATURES.md) |
 | Zero-knowledge | `src/components/zk/RegistryV2Program.ts`, `scripts/registry-evaluator/` | `src/components/zk/__tests__/` | [05](audit/05-ZK-CHECKPOINTS.md) |
+| An organisation's own keys | `packages/contracts/scripts/deploy-registry-v3-drive369.ts` | `packages/contracts/test/OrganizationKeys.ts` | [12](audit/12-ORGANIZATION-KEYS.md) |
 | Keys and custody | `packages/protocol/src/identity.ts`, `scripts/registry-evaluator/evaluator.mjs`, `fleet/chainPq.ts` | as above | [11](audit/11-KEYS-AND-CUSTODY.md) |
 | Bitcoin stamps | `fleet/origin-ots.sh`, `packages/protocol/src/ots.ts`, `fleet/ots-mirror.mjs` | `ots.test.ts`, `otsMirror.test.ts`, `bitcoinStamp.test.ts` | [07](audit/07-BITCOIN-ANCHORING.md) |
 
@@ -242,14 +246,14 @@ Requires Node.js 22.12 or later in the 22 line, 24, or 26 and later.
 npm ci
 npm run typecheck                 # TypeScript sources, the monorepo's compiler settings
 npx vitest run                    # PQ signatures, origin rules, OTS proofs, explorer checks, ZK tooling   (24 files, 195 tests)
-npm run test:zk                   # real circuit compiles and proofs, ~7 min, several GB RAM                (6 files, 20 tests)
+npm run test:zk                   # real circuit compiles and proofs, ~7 min, several GB RAM                (7 files, 22 tests)
 
 cd packages/contracts && npm ci   # after the root npm ci: one test imports a root file and its packages
 npx hardhat build
 npx hardhat test nodejs test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts \
-  test/DaoChain.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts \
-  test/KernelBoardV6.ts test/RegistryAnchor.ts test/RegistryAnchorV3.ts test/Run5F4Credits.ts \
-  test/ShanghaiGuard.ts test/SignatureDomains.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 331 passing
+  test/ChainInvariants.ts test/DaoChain.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts \
+  test/KernelBoardV6.ts test/OrganizationKeys.ts test/RegistryAnchor.ts test/RegistryAnchorV3.ts test/Run5F4Credits.ts \
+  test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 357 passing
 BOARD=KernelBoardV5 npx hardhat test nodejs test/KernelBoardV4.ts                             # the live board, 25 passing
 ```
 

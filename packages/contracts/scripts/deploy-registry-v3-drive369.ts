@@ -13,7 +13,10 @@
  *   2. The registry admin Safe: owners SAFE_OWNERS, threshold SAFE_THRESHOLD (default 1: owner decision 2026-12-20,
  *      a 1-of-1 Safe for now; moving to 2-of-3 is an owner change on this Safe, no redeploy). No owner may be the DAO
  *      admin or the deploying key. Read back: owners and threshold.
- *   3. RegistryTimelock(safe, cancellers = the Safe owners): 72 h, the Safe the only proposer and executor, no admin.
+ *      With OVERSIGHT_OWNERS and OVERSIGHT_THRESHOLD (at least 2; nobody who is in SAFE_OWNERS), a second Safe that can only cancel.
+ *   3. RegistryTimelock(safe, cancellers = the Safe owners, or the oversight Safe alone if there is one): 72 h, the
+ *      registry admin Safe the only proposer and executor, no admin. A canceller can cancel its own removal, so with
+ *      several owners the oversight Safe is the safer choice (docs/ops/REGISTRY-ADMIN.md).
  *      Read back: delay and every role.
  *   4. RegistryAnchorV3(vkHash, committeeHash, signers, 2, publishers, 2, admin = the timelock). The deploying key never
  *      holds the admin. Read back: every argument, and eip712Domain() runs.
@@ -35,7 +38,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { committeeOf } from '../../../src/components/zk/registryCommittee.ts';
 import { fieldToBytes32 } from '../../../src/components/zk/registryAnchor.ts';
 import {
-  CHAIN_ID, SAFE_ABI, SAFE_FACTORY_ABI, TIMELOCK_ABI, TIMELOCK_DELAY, loadArtifact, loadSafeArtifact, safeParams, safeSetupData, type Artifact,
+  CHAIN_ID, SAFE_ABI, SAFE_FACTORY_ABI, TIMELOCK_ABI, TIMELOCK_DELAY, loadArtifact, loadSafeArtifact, oversightParams, safeParams, safeSetupData, type Artifact,
 } from './lib/registryV3.ts';
 import { envFlag } from './lib/envFlag.ts';
 
@@ -54,6 +57,7 @@ if (rehearsal && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(rpc)) t
 const input = <T>(env: string, rel: string): T => (rehearsal ? JSON.parse(readFileSync(need(env), 'utf8')) as T : json<T>(rel));
 const deployer = privateKeyToAccount(file(need('DEPLOYER_KEY_FILE')) as Hex);
 const safe = safeParams(process.env, deployer.address);
+const oversight = oversightParams(process.env, deployer.address, safe.owners);
 const vkHash = fieldToBytes32(json<{ hash: string }>('../../../src/components/zk/registry-v2-vk.json').hash);
 const committee = await committeeOf(input<{ cards: unknown[] }>('REHEARSAL_COMMITTEE_FILE', '../../../config/registry-committee.json').cards);
 const publishers = Object.values(input<{ publishers: Record<string, string> }>('REHEARSAL_PUBLISHERS_FILE', '../../../config/registry-publishers.json').publishers).map((a) => getAddress(a));
@@ -85,8 +89,8 @@ interface Step { address: Address; tx: Hex; block: number }
 interface RegistryRecord {
   chainId: number; contract: 'RegistryAnchorV3'; vkHash: Hex; committeeHash: Hex; committeeHashField: string; evaluators: string[];
   pastaKeys: string[]; signers: Address[]; threshold: number; publishers: Address[]; publisherThreshold: number;
-  safeOwners: Address[]; safeThreshold: number; timelockDelay: number; deployer: Address;
-  safeSingleton?: Step; safeFactory?: Step; safeFallbackHandler?: Step; safe?: Step; timelock?: Step; anchor?: Step;
+  safeOwners: Address[]; safeThreshold: number; oversightOwners?: Address[]; oversightThreshold?: number; timelockDelay: number; deployer: Address;
+  safeSingleton?: Step; safeFactory?: Step; safeFallbackHandler?: Step; safe?: Step; oversightSafe?: Step; timelock?: Step; anchor?: Step;
   /** The anchor's admin (= the timelock), under the name the explorer's REGISTRY_ROLES test reads. */
   admin?: Address;
   pending?: { [step: string]: Hex };
@@ -95,11 +99,12 @@ const fresh: RegistryRecord = {
   chainId: CHAIN_ID, contract: 'RegistryAnchorV3', vkHash, committeeHash: committee.committeeHash, committeeHashField: committee.committeeHashField,
   evaluators: committee.names, pastaKeys: committee.pastaKeys, signers: committee.signers, threshold: Number(THRESHOLD),
   publishers, publisherThreshold: Number(PUBLISHER_THRESHOLD), safeOwners: safe.owners, safeThreshold: Number(safe.threshold),
+  ...(oversight ? { oversightOwners: oversight.owners, oversightThreshold: Number(oversight.threshold) } : {}),
   timelockDelay: Number(TIMELOCK_DELAY), deployer: deployer.address,
 };
 const record: RegistryRecord = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, 'utf8')) as RegistryRecord : fresh;
 // a record from an earlier run must be for exactly these arguments: anything else is a different deployment
-for (const k of ['vkHash', 'committeeHash', 'signers', 'publishers', 'safeOwners', 'safeThreshold', 'deployer'] as const) {
+for (const k of ['vkHash', 'committeeHash', 'signers', 'publishers', 'safeOwners', 'safeThreshold', 'oversightOwners', 'oversightThreshold', 'deployer'] as const) {
   if (low(JSON.stringify(record[k])) !== low(JSON.stringify(fresh[k]))) throw new Error(`deployments/6290369-registry-v3.json was made for another ${k}; a different deployment needs its own record (move this one aside)`);
 }
 const save = (): void => writeFileSync(recordPath, `${JSON.stringify(record, null, 1)}\n`);
@@ -111,14 +116,15 @@ console.log(`RegistryAnchorV3 on DRIVE 369 Network (${CHAIN_ID}) via ${rpc}
                  threshold ${THRESHOLD} of ${committee.signers.length}
   publishers     ${publishers.join(', ')} · publisherThreshold ${PUBLISHER_THRESHOLD}
   admin          RegistryTimelock (72 h) ← Safe ${safe.threshold} of ${safe.owners.length}: ${safe.owners.join(', ')}
+  can cancel     ${oversight ? `oversight Safe ${oversight.threshold} of ${oversight.owners.length}: ${oversight.owners.join(', ')}; and the admin Safe` : `the admin Safe, and each owner alone${safe.owners.length > 1 ? ' (one stolen owner key could then block every change: see OVERSIGHT_OWNERS at the top of this file)' : ''}`}
   deployer       ${deployer.address} (sends the transactions, holds no role)`);
-for (const [step, s] of Object.entries({ safeSingleton: record.safeSingleton, safeFactory: record.safeFactory, safeFallbackHandler: record.safeFallbackHandler, safe: record.safe, timelock: record.timelock, anchor: record.anchor })) {
+for (const [step, s] of Object.entries({ safeSingleton: record.safeSingleton, safeFactory: record.safeFactory, safeFallbackHandler: record.safeFallbackHandler, safe: record.safe, oversightSafe: record.oversightSafe, timelock: record.timelock, anchor: record.anchor })) {
   if (s) console.log(`  done           ${step} at ${s.address}`);
 }
 if (checkOnly) { console.log('check only: nothing sent'); process.exit(0); }
 
 /** Sends one recorded step once: a pending transaction from an earlier run is awaited, never sent again. */
-async function step(name: 'safeSingleton' | 'safeFactory' | 'safeFallbackHandler' | 'safe' | 'timelock' | 'anchor', send: () => Promise<Hex>, addressOf: (r: Awaited<ReturnType<typeof pub.waitForTransactionReceipt>>) => Address | null | undefined): Promise<Address> {
+async function step(name: 'safeSingleton' | 'safeFactory' | 'safeFallbackHandler' | 'safe' | 'oversightSafe' | 'timelock' | 'anchor', send: () => Promise<Hex>, addressOf: (r: Awaited<ReturnType<typeof pub.waitForTransactionReceipt>>) => Address | null | undefined): Promise<Address> {
   const done = record[name];
   if (done) return done.address;
   let tx = record.pending?.[name];
@@ -151,7 +157,7 @@ const handler = await step('safeFallbackHandler', deploy(art.CompatibilityFallba
 await sameCode('CompatibilityFallbackHandler', handler, art.CompatibilityFallbackHandler);
 
 // 2. the registry admin Safe
-const safeAddress = await step('safe', () => wallet.writeContract({ address: factory, abi: SAFE_FACTORY_ABI, functionName: 'createProxyWithNonce', args: [singleton, safeSetupData(safe.owners, safe.threshold, handler), 0n], chain }), (r) => {
+const makeSafe = (name: 'safe' | 'oversightSafe', p: { owners: Address[]; threshold: bigint }, nonce: bigint) => step(name, () => wallet.writeContract({ address: factory, abi: SAFE_FACTORY_ABI, functionName: 'createProxyWithNonce', args: [singleton, safeSetupData(p.owners, p.threshold, handler), nonce], chain }), (r) => {
   for (const l of r.logs) {
     if (low(l.address) !== low(factory)) continue;
     try { const e = decodeEventLog({ abi: SAFE_FACTORY_ABI, data: l.data, topics: l.topics }); if (e.eventName === 'ProxyCreation') return e.args.proxy; } catch { /* another event */ }
@@ -159,8 +165,12 @@ const safeAddress = await step('safe', () => wallet.writeContract({ address: fac
   return null;
 });
 
-// 3. the timelock: the Safe proposes and executes; the Safe and each owner's own address can cancel
-const timelock = await step('timelock', deploy(art.RegistryTimelock, [safeAddress, safe.owners]), created);
+const safeAddress = await makeSafe('safe', safe, 0n);
+const oversightSafe = oversight ? await makeSafe('oversightSafe', oversight, 1n) : null;
+
+// 3. the timelock: the Safe proposes and executes; besides it, the oversight Safe can cancel, or else each owner's own address
+const cancellers = oversightSafe ? [oversightSafe] : safe.owners;
+const timelock = await step('timelock', deploy(art.RegistryTimelock, [safeAddress, cancellers]), created);
 
 // 4. the anchor, its admin the timelock from the first block
 const anchor = await step('anchor', deploy(art.RegistryAnchorV3, [vkHash, committee.committeeHash, committee.signers, THRESHOLD, publishers, PUBLISHER_THRESHOLD, timelock]), created);
@@ -179,7 +189,12 @@ const checks: [string, boolean][] = [
   ['timelock delay 72 h', await read(timelock, TIMELOCK_ABI, 'getMinDelay') === TIMELOCK_DELAY],
   ['timelock: Safe proposes', await has('PROPOSER_ROLE', safeAddress)],
   ['timelock: Safe executes', await has('EXECUTOR_ROLE', safeAddress)],
-  ['timelock: Safe and each owner cancel', (await Promise.all([safeAddress, ...safe.owners].map((o) => has('CANCELLER_ROLE', o)))).every(Boolean)],
+  [oversightSafe ? 'timelock: Safe and oversight Safe cancel' : 'timelock: Safe and each owner cancel', (await Promise.all([safeAddress, ...cancellers].map((o) => has('CANCELLER_ROLE', o)))).every(Boolean)],
+  ...(oversight && oversightSafe ? [
+    ['oversight Safe: owners and threshold', (await read(oversightSafe, SAFE_ABI, 'getOwners') as Address[]).map(low).sort().join() === oversight.owners.map(low).sort().join() && await read(oversightSafe, SAFE_ABI, 'getThreshold') === oversight.threshold],
+    ['timelock: no single person can cancel', !(await Promise.all([...safe.owners, ...oversight.owners].map((o) => has('CANCELLER_ROLE', o)))).some(Boolean)],
+    ['timelock: the oversight Safe neither proposes nor executes', !(await has('PROPOSER_ROLE', oversightSafe)) && !(await has('EXECUTOR_ROLE', oversightSafe))],
+  ] as [string, boolean][] : []),
   ['timelock: no admin but itself', !(await has('DEFAULT_ADMIN_ROLE', deployer.address)) && !(await has('DEFAULT_ADMIN_ROLE', safeAddress)) && await has('DEFAULT_ADMIN_ROLE', timelock)],
   ['timelock: deployer has no role', !(await Promise.all(['PROPOSER_ROLE', 'EXECUTOR_ROLE', 'CANCELLER_ROLE'].map((r) => has(r, deployer.address)))).some(Boolean)],
   ['anchor vkHash', low(await read(anchor, A, 'vkHash')) === low(vkHash)],

@@ -52,7 +52,7 @@ const action = cmd === 'approve' ? opt('step') ?? '' : cmd!;
 if (cmd === 'approve' && !['schedule', 'execute', ...OWNER_CHANGES].includes(action)) throw new Error('approve needs --step schedule|execute|add-owner|change-threshold');
 
 const recordPath = process.env.REGISTRY_V3_RECORD ?? new URL('../deployments/6290369-registry-v3.json', import.meta.url).pathname;
-const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { anchor?: { address: Address }; timelock?: { address: Address }; safe?: { address: Address } };
+const record = JSON.parse(readFileSync(recordPath, 'utf8')) as { anchor?: { address: Address }; timelock?: { address: Address }; safe?: { address: Address }; oversightSafe?: { address: Address } };
 if (!record.anchor || !record.timelock || !record.safe) throw new Error('the record names no anchor, timelock and Safe yet: deploy first');
 const tl = record.timelock.address; const safe = record.safe.address;
 console.log(`record ${recordPath}: anchor ${record.anchor.address}, timelock ${tl}, Safe ${safe}`);
@@ -77,7 +77,9 @@ if (OWNER_CHANGES.includes(action)) {
     // the same rule as at deploy (safeParams): the DAO admin key is never a Safe owner
     if (getAddress(owner) === getAddress(DAO_ADMIN)) throw new Error(`--owner is the DAO admin ${DAO_ADMIN}: it must not be a Safe owner`);
     inner = { to: safe, data: encodeFunctionData({ abi: SAFE_ABI, functionName: 'addOwnerWithThreshold', args: [getAddress(owner), BigInt(t)] }) };
-    console.log(`Safe: add owner ${getAddress(owner)}, threshold ${t}. Also allowlist it on the chain, and give it the cancel role:\n  … schedule --target timelock --fn grantRole --args '["CANCELLER_ROLE","${getAddress(owner)}"]' --salt "canceller ${getAddress(owner)}"`);
+    console.log(`Safe: add owner ${getAddress(owner)}, threshold ${t}. Also allowlist it on the chain if its own wallet sends there.${record.oversightSafe
+      ? ` It gets no cancel role: cancelling alone is the oversight Safe's (${record.oversightSafe.address}).`
+      : ` To let it cancel alone as well (then one stolen owner key can block every change; an oversight Safe avoids that):\n  … schedule --target timelock --fn grantRole --args '["CANCELLER_ROLE","${getAddress(owner)}"]' --salt "canceller ${getAddress(owner)}"`}`);
   } else {
     inner = { to: safe, data: encodeFunctionData({ abi: SAFE_ABI, functionName: 'changeThreshold', args: [BigInt(t)] }) };
     console.log(`Safe: threshold ${t}`);

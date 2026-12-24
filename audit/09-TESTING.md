@@ -25,9 +25,10 @@ cd packages/contracts
 npm ci
 npx hardhat build
 npx hardhat test nodejs \
-  test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts test/DaoChain.ts test/DaoV3.ts \
-  test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts test/KernelBoardV6.ts test/RegistryAnchor.ts \
-  test/RegistryAnchorV3.ts test/Run5F4Credits.ts test/ShanghaiGuard.ts test/SignatureDomains.ts \
+  test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts test/ChainInvariants.ts test/DaoChain.ts test/DaoV3.ts \
+  test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts test/KernelBoardV6.ts \
+  test/OrganizationKeys.ts test/RegistryAnchor.ts \
+  test/RegistryAnchorV3.ts test/Run5F4Credits.ts test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts \
   test/TestDrive369.ts test/VoiceMinterV2.ts
 
 # The live board is KernelBoardV5; test/KernelBoardV4.ts tests it when BOARD is set:
@@ -45,26 +46,29 @@ Run on fresh copies of this repository:
 |---|---|
 | `npm run typecheck` | no errors |
 | `npx vitest run` (fast) | 24 files, 195 tests, all passed |
-| Hardhat, the 16 files above | 331 passing |
+| Hardhat, the 19 files above | 357 passing |
 | `BOARD=KernelBoardV5`, `test/KernelBoardV4.ts` | 25 passing |
-| `npm run test:zk` | 6 files, 20 tests, all passed. On a heavily loaded machine one reward-batch test first ran past its 15-minute limit; it passed in a separate run with a longer limit |
+| `npm run test:zk` | 7 files, 22 tests, all passed (the two of `verifyCheckpoint.zk.test.ts` in a separate run). On a heavily loaded machine one reward-batch test first ran past its 15-minute limit; it passed in a separate run with a longer limit |
 
 On a heavily loaded machine a test that starts child processes can exceed its 60 s limit; run it alone before treating it
 as a failure.
 
 ZK suite files: `registryV2.zk.test.ts`, `registryBatch.zk.test.ts`, `registryKit.zk.test.ts`,
-`anchorClient.zk.test.ts`, `forgery.zk.test.ts`, `rewardBatch.zk.test.ts` (all in `src/components/zk/__tests__/`).
+`anchorClient.zk.test.ts`, `forgery.zk.test.ts`, `rewardBatch.zk.test.ts`, `verifyCheckpoint.zk.test.ts` (all in `src/components/zk/__tests__/`).
 The light-client test uses fixtures from `packages/contracts/test/fixtures/registry-v2-checkpoints.json`, not
 chain-6290369 data.
 
 What the less obvious contract suites are for: `ShanghaiGuard.ts` checks that no contract built for this chain contains
 an opcode the chain lacks, and that the guard does catch the first `RegistryAnchor`, which contains one (`MCOPY`, reached by
 `eip712Domain()`; that call reverts on the chain, and checkpoint publishing does not use it); `SignatureDomains.ts` tries to replay signatures across contracts, versions and chains;
-`Run5F4Credits.ts` covers findings of an internal audit of the credits contracts.
+`Run5F4Credits.ts` covers findings of an internal audit of the credits contracts; `OrganizationKeys.ts` plays an
+organisation's setup with the real Safe 1.4.1 code (3 of 5 administrators, 2 of 3 overseers, loss and theft of keys);
+`SignedSteps.ts` checks that a deployment that stopped half way never sends a step twice.
 
 ## 4. Coverage (contracts)
 
-Hardhat 3 built-in coverage over the 16 files, default board (2026-12-24):
+Hardhat 3 built-in coverage over the first 16 of these files, default board (2026-12-24; not repeated since
+`ChainInvariants.ts`, `OrganizationKeys.ts` and `SignedSteps.ts` were added, and no contract has changed since):
 
 | Contract | Line % | Statement % |
 |---|---:|---:|
@@ -95,7 +99,7 @@ for the TypeScript suites.
 ## 5. Hardfork used by the tests
 
 `AgencyCredits.ts`, `AgencyCreditsV2.ts`, `AgencyCreditsV3.ts`, `Run5F4Credits.ts`, `DaoV3.ts`, `RegistryAnchorV3.ts`,
-`SignatureDomains.ts` and `TestDrive369.ts` run on a Shanghai EVM, matching the chain (`SignatureDomains.ts` also uses the default hardfork). The other DAO suites,
+`SignatureDomains.ts`, `OrganizationKeys.ts`, `ChainInvariants.ts` and `TestDrive369.ts` run on a Shanghai EVM, matching the chain (`SignatureDomains.ts` also uses the default hardfork). The other DAO suites,
 `RegistryAnchor.ts` and `EpochAnchor.ts` run on Hardhat's default hardfork; `ShanghaiGuard.ts` checks the bytecode of
 the contracts built for Shanghai. It does not cover `EpochAnchor`, which is built for Cancun and is not meant for this chain.
 
@@ -105,13 +109,14 @@ the contracts built for Shanghai. It does not cover `EpochAnchor`, which is buil
 |---|---|
 | Slither 0.11.4 | Run on 2026-12-20 over the deployed contracts and the epoch anchors: 140 findings, each triaged. Both findings it rated High are false positives. The triage is shared with the audit firm |
 | Property-based tests | Two sets of 12 seeded random sequences against the credits recovery procedure (`Run5F4Credits.ts`) |
-| Fuzzing and invariant campaigns (e.g. Echidna, Foundry) | **Not present** |
+| Invariant tests | `ChainInvariants.ts`: seeded random sequences of valid and invalid calls on `RegistryAnchorV3` and `AgencyCreditsV3`, each accepted or refused exactly as a model written apart from the contracts says, with the state compared after every step. 6 sequences of 200 calls per contract by default. To check the tests themselves, thirteen rules were broken in the contracts one at a time on 2026-12-24. The tests failed for twelve; the thirteenth, a removed check in `refund`, changes nothing, because the subtraction after it reverts anyway. Joining an agency, role handovers and limit changes are not modelled |
+| Coverage-guided fuzzing (e.g. Echidna, Foundry, Medusa) | **Not present**. The DAO contracts have no invariant tests yet |
 | Formal verification | Not present |
 | TypeScript type check | `npm run typecheck` |
 
 ## 7. Continuous integration
 
-`.github/workflows/ci.yml` runs on every push to `main` and every pull request: the type check and the fast suite; the 16 Hardhat files and the `BOARD=KernelBoardV5` run; and a secret scan of the whole git history. The
+`.github/workflows/ci.yml` runs on every push to `main` and every pull request: the type check and the fast suite; the 19 Hardhat files and the `BOARD=KernelBoardV5` run; and a secret scan of the whole git history. The
 ZK suite runs on a manual dispatch with the `zk` input.
 
 ## 8. Other verifications

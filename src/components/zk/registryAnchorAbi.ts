@@ -61,8 +61,8 @@ export async function checkpointSignatures(anchor: Address, signers: readonly Ad
 /**
  * The first RegistryAnchor kept an endorsement after its publisher was removed (audit REG-9). RegistryAnchorV3 does
  * not: every admin change starts a new endorsement generation and `endorsements` counts only the current one, so on
- * V3 `endorsements` always equals the current publishers' count and this check passes. It stays as a free second
- * check for the publish script. `endorsements` is the anchor's count for this checkpoint, `current` how many of them
+ * V3 `endorsements` always equals the current publishers' count, and registry-publish.ts no longer asks this (it knew
+ * the publishers from a file, so it refused a replaced one). Kept with its test as the record of REG-9. `endorsements` is the anchor's count for this checkpoint, `current` how many of them
  * come from addresses that are publishers now (each recorded publisher, read from the anchor). Null when it may go on;
  * otherwise why not, when its own endorsement would complete the checkpoint only with an endorsement from a removed or
  * unknown publisher.

@@ -22,16 +22,19 @@
  *
  * The call is simulated before it is sent: a checkpoint this publisher already endorsed, or one that no longer extends
  * the anchor, is reported and nothing is sent, so running it twice is harmless. RegistryAnchorV3 voids the
- * endorsements of a removed publisher itself (REG-9: a new generation on every admin change); the script still counts
- * only the recorded publishers that are publishers now and refuses a call that would complete the checkpoint on anyone
- * else's endorsement, a second check that costs one read per publisher.
+ * endorsements of a removed publisher itself (REG-9: a new generation on every admin change), and names its publishers
+ * and signers: both are read from the chain, so replacing one needs no change here.
+ *
+ * REHEARSAL=1 (scripts/rehearse-registry-v3.ts, against a local Hardhat node only) takes the manifest and the
+ * deploy record from REHEARSAL_MANIFEST_FILE and REHEARSAL_RECORD; every check is the same.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createPublicClient, createWalletClient, defineChain, http, type Address, type Hex } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { checkpointSignatures, staleEndorsementProblem } from '../../../src/components/zk/registryAnchorAbi.ts';
+import { checkpointSignatures } from '../../../src/components/zk/registryAnchorAbi.ts';
 import { DEFAULT_MIN_LEVEL, verifyCheckpointV2, type CheckpointV2 } from '../../../src/components/zk/registryV2.ts';
+import { envFlag } from './lib/envFlag.ts';
 import { fieldToBytes32 } from '../../../src/components/zk/registryAnchor.ts';
 import { checkpointManifestProblems } from '../../../src/components/zk/registryBatch.ts';
 import type { Manifest } from '../../../src/components/zk/registryEntries.ts';
@@ -42,24 +45,25 @@ const need = (k: string): string => { const v = process.env[k]; if (!v) throw ne
 const file = (p: string): string => readFileSync(p.replace(/^~(?=\/)/, homedir()), 'utf8').trim();
 const cpPath = arg('checkpoint'); const sigPaths = arg('sigs');
 if (!cpPath || !sigPaths) throw new Error('usage: --checkpoint <file> --sigs a.json,b.json [--check]');
+const rehearsal = envFlag('REHEARSAL');
+if (rehearsal && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/.test(need('DRIVE369_RPC'))) throw new Error('REHEARSAL=1 runs only against a local node (http://127.0.0.1:…)');
+const input = (env: string, rel: string): string | URL => (rehearsal ? need(env) : new URL(rel, import.meta.url));
 const cp = JSON.parse(readFileSync(cpPath, 'utf8')) as CheckpointV2;
 const args = { head: fieldToBytes32(cp.head), count: BigInt(cp.count), baseHead: fieldToBytes32(cp.baseHead), baseCount: BigInt(cp.baseCount), proofHash: `0x${cp.proofHash}` as Hex };
 
 // always, before the signatures are read or the chain is asked anything: the checkpoint is the manifest's, and it verifies
-const manifest = JSON.parse(readFileSync(new URL('../../../config/registry/manifest.json', import.meta.url), 'utf8')) as Manifest;
+const manifest = JSON.parse(readFileSync(input('REHEARSAL_MANIFEST_FILE', '../../../config/registry/manifest.json'), 'utf8')) as Manifest;
 const off = checkpointManifestProblems(manifest, cp);
 if (off.length) throw new Error(`the checkpoint is not the manifest's: ${off.join('; ')}. Not publishing.`);
-const recordUrl = new URL('../deployments/6290369-registry-v3.json', import.meta.url);
+const recordUrl = input('REHEARSAL_RECORD', '../deployments/6290369-registry-v3.json');
 if (!existsSync(recordUrl)) throw new Error('RegistryAnchorV3 is not deployed yet (no deployments/6290369-registry-v3.json)');
-const record = JSON.parse(readFileSync(recordUrl, 'utf8')) as { committeeHashField: string; signers: Address[]; anchor?: { address: Address } };
+const record = JSON.parse(readFileSync(recordUrl, 'utf8')) as { committeeHashField: string; anchor?: { address: Address } };
 if (!record.anchor) throw new Error('RegistryAnchorV3 is not deployed yet');
 const anchor = record.anchor.address;
 const problems: string[] = await verifyCheckpointV2(cp, record.committeeHashField, cp.proofHash, DEFAULT_MIN_LEVEL);
 if (problems.length) throw new Error(`the checkpoint does not verify: ${problems.join(', ')}. Not publishing.`);
 console.log(`verified: the manifest's first ${cp.count} entries fold to this head, and the proof holds against the pinned key, the committee and its hash, at E2 or more`);
 
-// the evaluators' signatures: each by a distinct anchor signer, over exactly these arguments
-const sigs = await checkpointSignatures(anchor, record.signers, args, sigPaths.split(',').map((p) => ({ name: p.trim(), body: JSON.parse(readFileSync(p.trim(), 'utf8')) as unknown })));
 
 const rpc = need('DRIVE369_RPC');
 const jwt = process.env.DRIVE369_JWT_FILE ? file(process.env.DRIVE369_JWT_FILE) : '';
@@ -67,8 +71,14 @@ const chain = defineChain({ id: CHAIN_ID, name: 'DRIVE 369 Network', nativeCurre
 const transport = http(rpc, { fetchOptions: { headers: jwt ? { Authorization: `Bearer ${jwt}` } : {} } });
 const pub = createPublicClient({ chain, transport });
 if (Number(await pub.getChainId()) !== CHAIN_ID) throw new Error('not DRIVE 369 Network');
+// the real chain can also answer on a loopback URL (a tunnel): only a Hardhat node is a rehearsal node
+if (rehearsal && !/^HardhatNetwork\//.test(String(await pub.request({ method: 'web3_clientVersion' as never }).catch(() => '')))) throw new Error('REHEARSAL=1 needs a local Hardhat node');
 const publisher = privateKeyToAccount(file(need('PUBLISHER_KEY_FILE')) as Hex);
 const ABI = JSON.parse(readFileSync(new URL('../artifacts/contracts/RegistryAnchorV3.sol/RegistryAnchorV3.json', import.meta.url), 'utf8')).abi;
+// the evaluators' signatures: each by a distinct signer the anchor has now (an evaluator may have been replaced since the
+// deploy record was written), over exactly these arguments
+const signers = await pub.readContract({ address: anchor, abi: ABI, functionName: 'signers' } as never) as Address[];
+const sigs = await checkpointSignatures(anchor, signers, args, sigPaths.split(',').map((p) => ({ name: p.trim(), body: JSON.parse(readFileSync(p.trim(), 'utf8')) as unknown })));
 const callArgs = [args.head, args.count, args.baseHead, args.baseCount, args.proofHash, sigs] as const;
 let request;
 try {
@@ -84,26 +94,6 @@ try {
   const why = /AlreadyEndorsed/.test(m) ? 'this publisher already endorsed this checkpoint' : /DoesNotExtend/.test(m) ? 'the anchor has moved on: this checkpoint does not extend its latest (run a new batch)' : /NotPublisher/.test(m) ? `${publisher.address} is not a publisher of the anchor` : m.split('\n')[0];
   console.log(`not sent: ${why}`);
   process.exit(/AlreadyEndorsed/.test(m) ? 0 : 1);
-}
-// V3 counts only the current generation's endorsements (REG-9); this re-checks it from the publishers' side
-{
-  const id = await pub.readContract({ address: anchor, abi: ABI, functionName: 'checkpointId', args: [args.head, args.count, args.baseHead, args.baseCount, args.proofHash] } as never) as Hex;
-  const recorded = Object.values(JSON.parse(readFileSync(new URL('../../../config/registry-publishers.json', import.meta.url), 'utf8')).publishers as Record<string, string>);
-  const known = [...new Set([...recorded.map((a) => a.toLowerCase()), publisher.address.toLowerCase()])] as Address[];
-  let current = 0;
-  for (const a of known) {
-    const [isPublisher, didEndorse] = await Promise.all([
-      pub.readContract({ address: anchor, abi: ABI, functionName: 'publishers', args: [a] } as never) as Promise<boolean>,
-      pub.readContract({ address: anchor, abi: ABI, functionName: 'endorsed', args: [id, a] } as never) as Promise<boolean>,
-    ]);
-    if (isPublisher && didEndorse) current += 1;
-  }
-  const [endorsements, threshold] = await Promise.all([
-    pub.readContract({ address: anchor, abi: ABI, functionName: 'endorsements', args: [id] } as never) as Promise<bigint>,
-    pub.readContract({ address: anchor, abi: ABI, functionName: 'publisherThreshold' } as never) as Promise<bigint>,
-  ]);
-  const stale = staleEndorsementProblem({ endorsements, current, threshold });
-  if (stale) { console.log(`not sent: ${stale}`); process.exit(1); }
 }
 if (process.argv.includes('--check')) { console.log(`check only: ${publisher.address} would publish checkpoint count ${args.count}`); process.exit(0); }
 const wallet = createWalletClient({ account: publisher, chain, transport });

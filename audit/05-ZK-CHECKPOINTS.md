@@ -12,6 +12,16 @@ component.
 **Who holds the keys.** All three committee keys are held by the core team, so today the quorum protects against the loss
 or theft of one key, not against the team acting together.
 
+**Rehearsed on the network's nodes (2026-12-24).** One node ran the whole path with real proofs, a local chain and
+throwaway keys (`packages/contracts/scripts/rehearse-registry-v3.ts`): a proof of two entries in 37 s, two evaluator
+signatures, two publishers and the light client. The entries were made up and one script played every role. Several nodes then each verified that proof on their own with
+`scripts/verify-checkpoint.ts` (about 8 s each), and refused an altered copy and another committee. Nothing of this was
+written to chain 6290369.
+
+**What the first real checkpoint waits for.** The DAO has adopted its first proposal (number 4), so there is an entry to
+record. Two evaluators now have to score it and sign, each on their own device with the evaluator kit. Then come the proof, two
+checkpoint signatures and two publishers. No service signs with these keys on its own.
+
 ## 1. Proof system
 
 - **o1js 2.15.0** (Pickles recursion, Kimchi, Pasta curves, Poseidon, Schnorr over Pallas). Pinned exactly in this
@@ -63,11 +73,11 @@ score is a private witness.
 
 | # | Property | Where it is enforced instead |
 |---|---|---|
-| 1 | The committee does not sign one entry for two positions | The circuit refuses a repeated or reordered signature (tested in `src/components/zk/__tests__/registryBatch.zk.test.ts:77`, `registryV2.zk.test.ts:115`), but it cannot stop a quorum from signing the same entry twice. The public manifest may hold no proposal and no entry hash twice: `src/components/zk/registryEntries.ts:55-66`, `registryBatch.ts:33-53`, `scripts/registry-evaluator/evaluator.mjs:291-303`, `packages/contracts/scripts/registry-publish.ts:48-51` |
+| 1 | The committee does not sign one entry for two positions | The circuit refuses a repeated or reordered signature (tested in `src/components/zk/__tests__/registryBatch.zk.test.ts:77`, `registryV2.zk.test.ts:115`), but it cannot stop a quorum from signing the same entry twice. The public manifest may hold no proposal and no entry hash twice: `src/components/zk/registryEntries.ts:55-66`, `registryBatch.ts:33-53`, `scripts/registry-evaluator/evaluator.mjs:291-303`, `packages/contracts/scripts/registry-publish.ts:54-57` |
 | 2 | `entryHash` names a real Adopted KernelBoardV5 proposal with this content | Off-circuit binding of (chain, board, proposal id, content hash) in `registryEntries.ts:32-41` and `evaluator.mjs`; re-checked against the chain by the batch (`registryBatch.ts:87-92`) |
 | 3 | The three committee keys are distinct | `committeeOf` refuses duplicate names, Pasta or EVM keys (`registryCommittee.ts:77-79`) |
 | 4 | The score follows the rubric | Not provable; the proof only shows ≥ 2 evaluators signed some score ≥ 85 |
-| 5 | `minLevel == 2` | Verifier job: checked by `resume` (`registryV2.ts:99-100`), `registry-publish.ts:57`, the light client (`anchorClient.ts:200`) and the explorer (`deploy/explorer/chain.mjs:939`) |
+| 5 | `minLevel == 2` | Verifier job: checked by `resume` (`registryV2.ts:99-100`), `registry-publish.ts:63`, the light client (`anchorClient.ts:200`) and the explorer (`deploy/explorer/chain.mjs:939`) |
 | 6 | A committee is used for one registry only | The signed message binds the chain and the committee, not the anchor address (`RegistryV2Program.ts:20-29, 69-72`). A new registry must use a new committee (at least one new key) |
 | 7 | Score privacy against brute force | A score is one of 16 values, so a published signature reveals it; signatures are treated as private (`registryEntries.ts:10-12`) |
 | 8 | Witness hiding of the proof | Relies on o1js / Pickles; not separately tested in this repository |
@@ -86,7 +96,7 @@ rules, with admin changes behind a 72 h timelock.
 | 2-of-3 committee approval of the checkpoint arguments | On chain, ECDSA, signer set changeable by the anchor admin (`:121-123, 168-181`) |
 | 2 publishers agree on the same arguments | On chain, publisher set and threshold changeable by the admin (`:116-127, 183-188`) |
 | `vkHash`, `committeeHash` | Stored immutable (`:35-37`); not used by any on-chain check |
-| SNARK validity | **Off chain only**: each publisher before endorsing (`registry-publish.ts:48-59`), the batch on resume, the app light client |
+| SNARK validity | **Off chain only**: each publisher before endorsing (`registry-publish.ts:54-65`), the batch on resume, the app light client |
 | Each signature folded once, at its own position | In the circuit |
 | No entry listed twice in the manifest | Off chain only |
 | Proposal Adopted with this content | Off chain only (RPC reads of KernelBoardV5) |

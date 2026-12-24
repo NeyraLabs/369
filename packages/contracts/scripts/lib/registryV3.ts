@@ -122,3 +122,18 @@ export function safeParams(env: { SAFE_OWNERS?: string; SAFE_THRESHOLD?: string 
   if (!/^[1-9]\d*$/.test(t) || BigInt(t) > BigInt(owners.length)) throw new Error(`SAFE_THRESHOLD must be a whole number from 1 to ${owners.length}`);
   return { owners, threshold: BigInt(t) };
 }
+
+/**
+ * The oversight Safe's owners and threshold (OVERSIGHT_OWNERS, OVERSIGHT_THRESHOLD), or null without them. It can only
+ * cancel. At least two must agree, or one stolen key could block every change; and nobody who administers oversees.
+ */
+export function oversightParams(env: { OVERSIGHT_OWNERS?: string; OVERSIGHT_THRESHOLD?: string }, deployer: Address, admins: readonly Address[]): { owners: Address[]; threshold: bigint } | null {
+  if (!env.OVERSIGHT_OWNERS && !env.OVERSIGHT_THRESHOLD) return null;
+  if (!env.OVERSIGHT_OWNERS || !env.OVERSIGHT_THRESHOLD) throw new Error('OVERSIGHT_OWNERS and OVERSIGHT_THRESHOLD go together');
+  let p: { owners: Address[]; threshold: bigint };
+  try { p = safeParams({ SAFE_OWNERS: env.OVERSIGHT_OWNERS, SAFE_THRESHOLD: env.OVERSIGHT_THRESHOLD }, deployer); } catch (e) { throw new Error((e as Error).message.replaceAll('SAFE_', 'OVERSIGHT_')); }
+  if (p.threshold < 2n) throw new Error('OVERSIGHT_THRESHOLD must be at least 2: one stolen key could otherwise block every change');
+  const both = p.owners.find((o) => admins.includes(o));
+  if (both) throw new Error(`${both} is in SAFE_OWNERS and OVERSIGHT_OWNERS: those who propose a change must not be those who can stop it`);
+  return p;
+}
