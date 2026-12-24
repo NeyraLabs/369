@@ -12,7 +12,7 @@
  * Pure: viem and the network config only, no app imports, so the app, the facilitator and the contract tests share it.
  */
 import { parseSignature, verifyTypedData, type Address, type Hex } from 'viem';
-import { TEST_DRIVE_NETWORK } from '../../lib/testDriveNetwork';
+import { BASE_SEPOLIA_CHAIN_ID, DRIVE369_CHAIN_ID, TEST_DRIVE_NETWORK } from '../../lib/testDriveNetwork';
 
 export const X402_VERSION = 1 as const;
 
@@ -39,6 +39,9 @@ export function splitFee(value: bigint, bps = X402_FEE.bps): { fee: bigint; net:
   const fee = (value * BigInt(bps)) / 10_000n;
   return { fee, net: value - fee };
 }
+
+/** The facilitator's own address (never the deployer's): the one spender a permit of this app names. */
+export const X402_FACILITATOR = '0xE7b0a02E10E42CFf3bF6cc78AeD0be4a4E618247' as const;
 
 export interface PaymentRequirements {
   readonly scheme: 'exact';
@@ -94,8 +97,15 @@ export function permitTypedData(req: PaymentRequirements, p: Permit) {
 
 export type TypedSigner = (data: ReturnType<typeof permitTypedData>) => Promise<Hex>;
 
+/**
+ * Test DRIVE lives on test chains only: a requirement that names another chain is never signed here. 31337 is the
+ * simulated chain of the contract tests (packages/contracts/test/X402.ts, TestDrive369.ts), which pay with this function.
+ */
+const TEST_CHAINS: readonly number[] = [BASE_SEPOLIA_CHAIN_ID, DRIVE369_CHAIN_ID, 31337];
+
 /** The payer signs a permit for exactly the required amount, to the facilitator, valid for the requirement's timeout. */
 export async function pay(o: { req: PaymentRequirements; owner: Address; nonce: bigint; sign: TypedSigner; now?: number }): Promise<PaymentPayload> {
+  if (!TEST_CHAINS.includes(o.req.extra.chainId)) throw new Error('This payment is not on a test network. Nothing was signed.');
   const deadline = BigInt(Math.floor((o.now ?? Date.now()) / 1000) + o.req.maxTimeoutSeconds);
   const permit: Permit = { owner: o.owner, spender: o.req.extra.facilitator, value: o.req.maxAmountRequired, nonce: o.nonce.toString(), deadline: deadline.toString() };
   const signature = await o.sign(permitTypedData(o.req, permit));

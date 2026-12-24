@@ -281,9 +281,11 @@ anchored. No honest registry state has that head; signers and publishers must ne
 
 ### KernelBoardV6
 
-`economy/KernelBoardV6.sol` (877 lines). The rules of `KernelBoardV5`, with a two-step governance handover, a voter's node
+`economy/KernelBoardV6.sol` (888 lines). The rules of `KernelBoardV5`, with a two-step governance handover, a voter's node
 status read as it stood the second before the vote opened (`isNodeAt`), an activity hook on the minter (`touch`),
-well-formed UTF-8 required of every text, and adoption rewards that stay claimable when the minter's budget pays nothing. If the call to the minter fails, the vote still
+well-formed UTF-8 required of every text, and adoption rewards that stay claimable when the minter's budget pays nothing. A steward whom governance has named cannot be replaced by the
+sitting steward's own nomination. `acceptGovernance` does not clear a nomination the old governance made, so it is read before the
+handover is executed (`docs/ops/DAO-ADMIN-V3.md` in the monorepo). If the call to the minter fails, the vote still
 counts, and casting it again (the same choice too) while the vote is open tries the call again.
 
 ### AgencyCreditsV3, RetiredRole and RetiredGuardian

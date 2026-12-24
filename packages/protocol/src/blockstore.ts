@@ -144,7 +144,20 @@ function requestToPromise<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+/**
+ * The connection behind each promise {@link openDatabase} gave out. A page keeps one for its whole life, and a browser
+ * may close it under the page (storage pressure, a long sleep, its own storage process restarting): every call on it
+ * then threw "The database connection is closing" until a reload. The tables that share it share the new one too.
+ */
+const links = new WeakMap<Promise<IDBDatabase>, { now: Promise<IDBDatabase>; readonly again: () => Promise<IDBDatabase> }>();
+
 export function openDatabase(name = IDB_NAME, version = IDB_VERSION): Promise<IDBDatabase> {
+  const db = connect(name, version);
+  links.set(db, { now: db, again: () => connect(name, version) });
+  return db;
+}
+
+function connect(name: string, version: number): Promise<IDBDatabase> {
   if (typeof indexedDB === 'undefined') return Promise.reject(new Error('IndexedDB is not available'));
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(name, version);
@@ -163,7 +176,20 @@ export class IDBTable<T> {
   constructor(private readonly db: Promise<IDBDatabase>, private readonly store: string) {}
 
   private async tx(mode: IDBTransactionMode): Promise<IDBObjectStore> {
-    return (await this.db).transaction(this.store, mode).objectStore(this.store);
+    const link = links.get(this.db);
+    const held = link?.now ?? this.db;
+    try {
+      return (await held).transaction(this.store, mode).objectStore(this.store);
+    } catch (err) {
+      // InvalidStateError here is a closed connection: nothing was asked of it yet, so asking once on a new one is safe
+      if (!link || (err as { name?: string } | null)?.name !== 'InvalidStateError') throw err;
+      if (link.now === held) link.now = link.again();
+      const fresh = link.now;
+      try { return (await fresh).transaction(this.store, mode).objectStore(this.store); } catch (e) {
+        if (link.now === fresh) link.now = held; // could not be opened now: the next call tries again
+        throw e;
+      }
+    }
   }
 
   async get(key: string): Promise<T | undefined> {

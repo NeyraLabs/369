@@ -46,7 +46,7 @@ Run on fresh copies of this repository:
 |---|---|
 | `npm run typecheck` | no errors |
 | `npx vitest run` (fast) | 24 files, 195 tests, all passed |
-| Hardhat, the 19 files above | 357 passing |
+| Hardhat, the 19 files above | 367 passing |
 | `BOARD=KernelBoardV5`, `test/KernelBoardV4.ts` | 25 passing |
 | `npm run test:zk` | 7 files, 22 tests, all passed (the two of `verifyCheckpoint.zk.test.ts` in a separate run). On a heavily loaded machine one reward-batch test first ran past its 15-minute limit; it passed in a separate run with a longer limit |
 
@@ -67,8 +67,8 @@ organisation's setup with the real Safe 1.4.1 code (3 of 5 administrators, 2 of 
 
 ## 4. Coverage (contracts)
 
-Hardhat 3 built-in coverage over the first 16 of these files, default board (2026-12-24; not repeated since
-`ChainInvariants.ts`, `OrganizationKeys.ts` and `SignedSteps.ts` were added, and no contract has changed since):
+Hardhat 3 built-in coverage over the 19 files, default board (2026-12-24). Two size and gas checks fail
+under coverage only (in `DaoV3.ts` and `ShanghaiGuard.ts`), because the measuring code makes contracts larger and dearer:
 
 | Contract | Line % | Statement % |
 |---|---:|---:|
@@ -77,10 +77,10 @@ Hardhat 3 built-in coverage over the first 16 of these files, default board (202
 | RegistryAnchorV3 | 100 | 100 |
 | RetiredRole, RetiredGuardian | 100 | 100 |
 | VoiceMinterV3 | 99.51 | 99.62 |
-| AgencyCreditsV3 | 98.37 | 98.78 |
+| AgencyCreditsV3 | 98.42 | 98.82 |
 | EpochAnchor | 96.47 | 97.46 |
 | AgencyCredits | 92.92 | 94.90 |
-| KernelBoardV6 | 84.18 | 87.55 |
+| KernelBoardV6 | 87.37 | 90.50 |
 | Voice369 | 83.33 | 87.50 |
 | RegistryTimelock | 83.33 | 88.89 |
 | KernelBoardV4 | 82.94 | 86.54 |

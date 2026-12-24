@@ -31,6 +31,8 @@ interface IVoiceRewards {
 ///          first vote on a proposal, which earns nothing either.
 ///        - `firstOpenedAfter`: when the first vote after a given time opened, so the minter counts a wallet's 90 days
 ///          from the first vote it missed, and sweeps no one while there was nothing to vote on.
+///        - A steward named by governance cannot be overwritten by the sitting one (outside report #395), text must be
+///          well-formed UTF-8, so bytes cannot hide from the length limits (#419), and `page` takes any limit (#190).
 ///        - `claimAdopted` is not used up when the minter pays nothing (its adoption budget spent).
 ///        Everything else is v5 (v4 + the author's vote rule), line for line.
 /// @notice Community proposals for the DRIVE 369 DAO (the founding kernel stays on the v3 board on Base). Each proposal names a track
@@ -151,6 +153,8 @@ contract KernelBoardV6 is SignedActions {
     Checkpoints.Trace208 private _openings;
     address public steward;
     address public pendingSteward;
+    /// @notice Governance named the pending steward: the sitting steward cannot replace that choice.
+    bool public pendingStewardByGovernance;
     address public reviewer;
 
     uint32[3] public periods;
@@ -232,6 +236,7 @@ contract KernelBoardV6 is SignedActions {
     error NotEnoughGas();
     error NoRewards();
     error NothingPaid();
+    error StewardNamedByGovernance();
 
     constructor(
         IVoice voice_,
@@ -538,10 +543,15 @@ contract KernelBoardV6 is SignedActions {
         pendingGovernance = address(0);
     }
 
+    /// @notice The steward hands over, or governance names a new one; the next steward accepts. Once governance has named
+    ///         one, only governance can name another: a steward it replaces cannot block that by proposing itself again.
     function proposeSteward(address next) external {
-        if (msg.sender != steward && msg.sender != governance) revert NotSteward();
+        bool byGovernance = msg.sender == governance;
+        if (msg.sender != steward && !byGovernance) revert NotSteward();
         if (next == address(0)) revert ZeroAddress();
+        if (!byGovernance && pendingStewardByGovernance) revert StewardNamedByGovernance();
         pendingSteward = next;
+        pendingStewardByGovernance = byGovernance;
         emit StewardProposed(next);
     }
 
@@ -550,6 +560,7 @@ contract KernelBoardV6 is SignedActions {
         emit StewardSet(steward, msg.sender);
         steward = msg.sender;
         pendingSteward = address(0);
+        pendingStewardByGovernance = false;
     }
 
     /// @notice The steward can replace or pause the reviewer (zero address: everything waits for people).
@@ -723,7 +734,7 @@ contract KernelBoardV6 is SignedActions {
     function page(uint256 start, uint256 limit) external view returns (View[] memory list) {
         uint256 n = _entries.length;
         if (start >= n) return new View[](0);
-        uint256 end = start + limit > n ? n : start + limit;
+        uint256 end = limit > n - start ? n : start + limit; // start < n: neither side can overflow
         list = new View[](end - start);
         for (uint256 i = start; i < end; i++) list[i - start] = get(i);
     }

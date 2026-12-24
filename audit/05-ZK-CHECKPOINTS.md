@@ -6,7 +6,7 @@ tools read it (`packages/contracts/deployments/6290369-registry-v3.json`). The f
 `0x2a197f75f4E0a7d8E10A93176b36d62ff7A67888` (block 1,164,153) pins the previous version of the registry circuit and is retired;
 `checkpointCount()` returned 0 on both on 2026-12-24. The current circuit, described here, has a new verification key, which
 `RegistryAnchorV3` pins. The public
-manifest `config/registry/manifest.json` has no entries. The reward-batch circuit is **Built · tested** with no on-chain
+manifest `config/registry/manifest.json` lists one entry, proposal 4, which no evaluator has signed yet. The reward-batch circuit is **Built · tested** with no on-chain
 component.
 
 **Who holds the keys.** All three committee keys are held by the core team, so today the quorum protects against the loss
@@ -123,7 +123,7 @@ explorer page says so.
 
 ```
 KernelBoardV5 proposal (Adopted)
-  -> config/registry/manifest.json      public; order = fold order (empty today); the entry is listed first
+  -> config/registry/manifest.json      public; order = fold order (one entry today); the entry is listed first
   -> evaluator.mjs sign-entry           each evaluator, for that position; Pasta Schnorr; private output
   -> scripts/registry-batch.ts          prover; checks committee cards and anchor VK against the deployment record,
                                         proposals, compiled VK against the pinned file; resume; fold; rebase

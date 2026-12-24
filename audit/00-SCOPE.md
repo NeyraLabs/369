@@ -74,10 +74,10 @@ replace or retire contracts in the table above when deployed, and their deployme
 | `packages/contracts/contracts/credits/AgencyCreditsV3.sol` | 661 | 449 | shanghai | Built · tested, not deployed (replaces AgencyCreditsV2) |
 | `packages/contracts/contracts/credits/RetiredRole.sol` (`RetiredRole`, `RetiredGuardian`) | 73 | 36 | shanghai | Built · tested, not deployed (retires v1/v2 issuer and guardian roles) |
 | `packages/contracts/contracts/governance/VoiceMinterV3.sol` | 506 | 379 | shanghai | Built · tested, not deployed (replaces VoiceMinterV2) |
-| `packages/contracts/contracts/economy/KernelBoardV6.sol` | 877 | 699 | shanghai | Built · tested, not deployed (replaces KernelBoardV5) |
+| `packages/contracts/contracts/economy/KernelBoardV6.sol` | 888 | 705 | shanghai | Built · tested, not deployed (replaces KernelBoardV5) |
 | `packages/contracts/contracts/RegistryAnchorV3.sol` | 312 | 228 | shanghai | Built · tested, deployed 2026-12-24, 0 checkpoints (replaces RegistryAnchor) |
 | `packages/contracts/contracts/governance/RegistryTimelock.sol` | 34 | 19 | shanghai | Live since 2026-12-24 (72 h admin of RegistryAnchorV3) |
-| **Total** | **2,463** | **≈1,810** | | |
+| **Total** | **2,474** | **≈1,816** | | |
 
 Their deployment and switch scripts (priority 2): `scripts/deploy-credits-v3-drive369.ts` (435 / 316),
 `scripts/deploy-registry-v3-drive369.ts` (221 / 162), `scripts/switch-dao-v3.ts` (577 / 453),

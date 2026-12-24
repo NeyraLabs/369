@@ -15,7 +15,7 @@
 
 import { verifyReceiptChain, type EvidenceReceipt } from './receiptChain.js';
 import { hashOf } from './signed.js';
-import { merkleRoot } from './merkle.js';
+import { isMerkleLeaf, merkleRoot } from './merkle.js';
 import { STORAGE_COUNT, storageCommitment, storageWeight, verifyStorageReceipt, type StorageReceipt } from './storageService.js';
 
 export class LedgerError extends Error {
@@ -422,7 +422,8 @@ export class RewardLedger {
     if (!Number.isSafeInteger(epoch) || epoch < 0) throw new LedgerError('epoch must be a non-negative integer');
     if (!Number.isFinite(now) || !Number.isFinite(challengeMs) || challengeMs < 0) throw new LedgerError('challenge window must be a real time span');
     if (this.batchMap.get(epoch)?.status === 'final') throw new LedgerError('epoch is already final');
-    const eligible = this.eligible();
+    // only a 32-byte hash is paid: the batch's Merkle root is defined over nothing else (merkle.ts)
+    const eligible = this.eligible().filter(isMerkleLeaf);
     // With pools, each pool's share of the budget goes only to its own entries; an empty pool's share is not spent
     // (it stays in the vault as carry). Without pools, one pool as before.
     const groups: [bigint, string[]][] = pools ? poolBudgets(budget, pools).map(([pool, b]) => [b, eligible.filter((k) => this.poolOf(k) === pool)]) : [[budget, eligible]];
@@ -481,6 +482,9 @@ export class RewardLedger {
     if (!Number.isFinite(now)) throw new LedgerError('challenge window must be a real time span');
     if (now < b.challengeEnd) throw new LedgerError('challenge window is still open');
     if (b.allocations.some((a) => this.quarantined(a.commitment))) throw new LedgerError('a disputed contribution is in this batch: recompute it');
+    // Two batches computed before either was final both hold what was eligible then, and a claim is refused only within
+    // one epoch: without this both paid the same contribution (audit 24 Dec 2026, P1).
+    if (b.allocations.some((a) => this.paid.has(a.commitment))) throw new LedgerError('a contribution in this batch was already paid: recompute it');
     b.status = 'final';
     for (const a of b.allocations) this.paid.add(a.commitment);
     return copyBatch(b);

@@ -253,7 +253,7 @@ npx hardhat build
 npx hardhat test nodejs test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts \
   test/ChainInvariants.ts test/DaoChain.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts \
   test/KernelBoardV6.ts test/OrganizationKeys.ts test/RegistryAnchor.ts test/RegistryAnchorV3.ts test/Run5F4Credits.ts \
-  test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 357 passing
+  test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 367 passing
 BOARD=KernelBoardV5 npx hardhat test nodejs test/KernelBoardV4.ts                             # the live board, 25 passing
 ```
 

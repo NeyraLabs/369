@@ -7,6 +7,8 @@
  *          vote a wallet missed, so a quiet board sweeps no one (run-5 B8)
  *   C6     the steward lists a person as a node mid-vote and their vote leaves the people's tally → a snapshot
  *   CN4    anyone with an allowlisted sender joins without limit → a join relayer and a daily join ceiling
+ *   ADV    outside reports on the board (Dec 2026): the steward blocks its own replacement (#395), malformed UTF-8 slips
+ *          past the text limits (#419), `page` overflows on a huge limit (#190)
  * The board's v4/v5 suites also run against v6 unchanged (BOARD=KernelBoardV6 npx hardhat test nodejs
  * test/KernelBoardV4.ts test/DaoChain.ts test/VoiceMinterV2.ts).
  */
@@ -701,5 +703,186 @@ describe('VoiceMinterV3: what v2 already did still works', () => {
     for (const e of ['RolesSet', 'AmountsSet', 'MirrorCapsSet', 'JoinRulesSet', 'AdminSet']) {
       assert.ok((await (s.minter.getEvents as any)[e]({}, { fromBlock: 0n })).length >= 1, e);
     }
+  });
+});
+
+describe('ADV #395: a steward named by governance cannot be blocked by the sitting steward', () => {
+  it('live (as found): v5\'s steward overwrites the replacement governance named', async () => {
+    const s = await deployLive();
+    await s.board.write.proposeSteward([addr(alice)], as(gov));
+    await s.board.write.proposeSteward([addr(steward)], as(steward));
+    await assert.rejects(s.board.write.acceptStewardship(as(alice)), /NotSteward/);
+  });
+
+  it('v6: the overwrite is refused until the named steward accepts or governance names another', async () => {
+    const s = await deployV3();
+    await s.board.write.proposeSteward([addr(alice)], as(gov));
+    await assert.rejects(s.board.write.proposeSteward([addr(steward)], as(steward)), /StewardNamedByGovernance/);
+    assert.equal(getAddress(await s.board.read.pendingSteward()), getAddress(addr(alice)));
+    await s.board.write.proposeSteward([addr(bob)], as(gov)); // governance changes its mind
+    await assert.rejects(s.board.write.acceptStewardship(as(alice)), /NotSteward/);
+    await assert.rejects(s.board.write.proposeSteward([addr(steward)], as(steward)), /StewardNamedByGovernance/);
+    await s.board.write.acceptStewardship(as(bob));
+    assert.equal(getAddress(await s.board.read.steward()), getAddress(addr(bob)));
+    assert.equal(await s.board.read.pendingStewardByGovernance(), false);
+  });
+
+  it('v6: the steward\'s own two-step handover still works, and governance can replace its nominee', async () => {
+    const s = await deployV3();
+    await s.board.write.proposeSteward([addr(alice)], as(steward));
+    await s.board.write.proposeSteward([addr(bob)], as(steward)); // its own nominee it may change
+    await s.board.write.acceptStewardship(as(bob));
+    await s.board.write.proposeSteward([addr(alice)], as(bob));
+    await s.board.write.proposeSteward([addr(carol)], as(gov));
+    await assert.rejects(s.board.write.acceptStewardship(as(alice)), /NotSteward/);
+    await s.board.write.acceptStewardship(as(carol));
+    await s.board.write.proposeSteward([addr(alice)], as(carol)); // the block ends with the handover
+    await assert.rejects(s.board.write.proposeSteward([addr(eve)], as(eve)), /NotSteward/);
+  });
+});
+
+/** Voice for many review deposits, straight from the token (the ways to earn it are tested above). */
+const fund = async (s: Live, who: any) => {
+  await s.voice.write.setRoles([addr(gov), true, false], as(gov));
+  await s.voice.write.mint([addr(who), parseEther('369'), zeroHash], as(gov));
+};
+/** A call whose text holds raw bytes no UTF-8 encoder would write: `MARK` in the encoded call is replaced by them. */
+const rawCall = (abi: any, functionName: string, args: (mark: string) => readonly unknown[], raw: Uint8Array) => {
+  const mark = 'Q'.repeat(raw.length);
+  const data = encodeFunctionData({ abi, functionName, args: args(mark) });
+  const at = data.indexOf('51'.repeat(raw.length));
+  assert.ok(at > 0);
+  return `${data.slice(0, at)}${Buffer.from(raw).toString('hex')}${data.slice(at + raw.length * 2)}` as `0x${string}`;
+};
+const bytes = (...b: number[]) => Uint8Array.from(b);
+/** 1 character and 9,000 lone continuation bytes: v4 and v5 count it as 1 character. */
+const HIDDEN_BYTES = Uint8Array.from({ length: 9_001 }, (_, i) => (i === 0 ? 0x61 : 0x80));
+
+describe('ADV #419: the board refuses malformed UTF-8', () => {
+  const proposeBody = (board: any, raw: Uint8Array) => rawCall(board.abi, 'propose', (m) => [4, 0, 'Title', m, ''], raw);
+
+  it('live (as found): 9,001 bytes of invalid UTF-8 pass v5\'s 2,048-character limit', async () => {
+    const s = await deployLive();
+    await fund(s, alice);
+    await alice.sendTransaction({ to: s.board.address, data: proposeBody(s.board, HIDDEN_BYTES) });
+    assert.equal(await s.board.read.count(), 1n);
+  });
+
+  it('v6: refuses it in the title, the body, the link and the reviewer\'s note, and every malformed form', async () => {
+    const s = await deployV3();
+    await fund(s, alice);
+    const refused = (from: any, data: `0x${string}`, what: string) =>
+      assert.rejects(from.sendTransaction({ to: s.board.address, data }), /BadText|0x5a2a093e/, what);
+    await refused(alice, proposeBody(s.board, HIDDEN_BYTES), 'hidden bytes');
+    const malformed: Record<string, Uint8Array> = {
+      'a lone continuation byte': bytes(0x80), 'a continuation byte too many': bytes(0xc3, 0xa9, 0xa9),
+      'an overlong 2-byte form': bytes(0xc0, 0x80), 'an overlong 2-byte form (c1)': bytes(0xc1, 0xbf),
+      'an overlong 3-byte form': bytes(0xe0, 0x9f, 0xbf), 'an overlong 4-byte form': bytes(0xf0, 0x8f, 0xbf, 0xbf),
+      'the first surrogate': bytes(0xed, 0xa0, 0x80), 'the last surrogate': bytes(0xed, 0xbf, 0xbf),
+      'past U+10FFFF': bytes(0xf4, 0x90, 0x80, 0x80), 'a start byte past f4': bytes(0xf5, 0x80, 0x80, 0x80), 'ff': bytes(0xff),
+      'cut after 1 of 2': bytes(0x61, 0xc3), 'cut after 2 of 3': bytes(0x61, 0xe2, 0x82), 'cut after 3 of 4': bytes(0x61, 0xf0, 0x9f, 0x98),
+      'ASCII inside a 3-byte form': bytes(0xe2, 0x82, 0x41), 'ASCII inside a 4-byte form': bytes(0xf0, 0x9f, 0x98, 0x41),
+    };
+    for (const [what, raw] of Object.entries(malformed)) {
+      await refused(alice, proposeBody(s.board, raw), what);
+      await refused(alice, rawCall(s.board.abi, 'propose', (m) => [4, 0, m, 'Body', ''], raw), `${what}, title`);
+      await refused(alice, rawCall(s.board.abi, 'propose', (m) => [4, 0, 'Title', 'Body', m], raw), `${what}, link`);
+    }
+    await s.board.write.propose([4, 0, 'Title', 'Body', ''], as(alice));
+    const posted = Number((await s.board.read.get([0n])).posted);
+    for (const f of ['verify', 'returnToAuthor', 'escalate']) {
+      const args = (m: string) => (f === 'returnToAuthor' ? [0n, posted, VERDICT, m] : [0n, posted, f === 'verify' ? 4 : 0, VERDICT, m]);
+      await refused(reviewer, rawCall(s.board.abi, f, args, HIDDEN_BYTES), `${f} note`);
+    }
+  });
+
+  it('v6: every valid form still counts as one character, up to the limits', async () => {
+    const s = await deployV3();
+    await fund(s, alice);
+    // the edges of each row of Unicode's table of well-formed sequences, and U+0085, which v5 accepts too
+    const edges = '\u0080\u0085\u07ff\u0800\u0fff\u1000\ucfff\ud7ff\ue000\uffff\u{10000}\u{3ffff}\u{40000}\u{fffff}\u{100000}\u{10ffff}';
+    const pad = (c: string, n: number) => edges + c.repeat(n - [...edges].length);
+    await s.board.write.propose([4, 0, pad('я', 80), pad('😀', 2048), pad('漢', 200)], as(alice));
+    const v = await s.board.read.get([0n]);
+    assert.equal(v.title, pad('я', 80));
+    assert.equal(v.body, pad('😀', 2048));
+    assert.equal(v.link, pad('漢', 200));
+    await assert.rejects(s.board.write.propose([4, 0, 'Title', '😀'.repeat(2049), ''], as(alice)), /TooLong/);
+    await assert.rejects(s.board.write.propose([4, 0, 'я'.repeat(81), 'Body', ''], as(alice)), /TooLong/);
+    await assert.rejects(s.board.write.propose([4, 0, 'Title', 'tab\there', ''], as(alice)), /BadText/);
+    await assert.rejects(s.board.write.propose([4, 0, 'two\nlines', 'Body', ''], as(alice)), /BadText/);
+    await assert.rejects(s.board.write.propose([4, 0, 'Title', 'del\u007f', ''], as(alice)), /BadText/);
+    await s.board.write.propose([4, 0, 'Title', 'two\nlines', ''], as(alice));
+  });
+
+  it('v6: agrees with a strict UTF-8 decoder on 600 random byte strings', async () => {
+    const s = await deployV3();
+    await fund(s, alice);
+    const publicClient = await viem.getPublicClient();
+    // lead and continuation bytes at the edges of every range, so about half of the strings are well-formed
+    const heads = [0x41, 0x7e, 0xc1, 0xc2, 0xdf, 0xe0, 0xe1, 0xed, 0xef, 0xf0, 0xf1, 0xf4, 0xf5];
+    const tails = [0x80, 0x8f, 0x90, 0x9f, 0xa0, 0xbf, 0x41, 0xc2];
+    let seed = 369;
+    const next = (n: number) => { seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0; return (seed >>> 8) % n; };
+    let valid = 0;
+    for (let i = 0; i < 600; i++) {
+      const raw: number[] = [];
+      for (let k = 1 + next(3); k > 0; k--) {
+        const h = heads[next(heads.length)]!;
+        raw.push(h);
+        for (let m = h < 0x80 ? 0 : h < 0xe0 ? 1 : h < 0xf0 ? 2 : 3; m > 0; m--) raw.push(tails[next(12) < 11 ? next(6) : 6 + next(2)]!);
+        if (next(12) === 0) raw.pop();
+      }
+      if (raw.length === 0) continue;
+      let ok = true;
+      try { new TextDecoder('utf-8', { fatal: true }).decode(Uint8Array.from(raw)); } catch { ok = false; }
+      if (ok) valid++;
+      const accepted = await publicClient.call({ account: addr(alice), to: s.board.address, data: proposeBody(s.board, Uint8Array.from(raw)) }).then(() => true, () => false);
+      assert.equal(accepted, ok, Buffer.from(raw).toString('hex'));
+    }
+    assert.ok(valid > 100 && valid < 500, `${valid} of 600 well-formed`);
+  });
+
+  it('gas: the longest proposals stay well inside a 16,777,216-gas transaction', async () => {
+    const publicClient = await viem.getPublicClient();
+    for (const [what, make] of [['v5', deployLive], ['v6', deployV3]] as const) {
+      const s = await make();
+      await fund(s, alice);
+      for (const [name, c] of [['2,048 ASCII', 'a'], ['2,048 Cyrillic', 'я'], ['2,048 emoji', '😀']] as const) {
+        const hash = await s.board.write.propose([4, 0, c.repeat(80), c.repeat(2048), c.repeat(200)], as(alice));
+        const { gasUsed } = await publicClient.waitForTransactionReceipt({ hash });
+        console.log(`      ${what} propose, ${name}: ${gasUsed} gas`);
+        assert.ok(gasUsed < 12_000_000n);
+      }
+    }
+    // switch-dao-v3.ts deploys the board with a limit of 8,000,000 gas
+    const s = await deployV3();
+    const { gasUsed } = await publicClient.waitForTransactionReceipt({ hash: (await viem.sendDeploymentTransaction('KernelBoardV6', [s.voice.address, s.minter.address, addr(gov), addr(steward), addr(reviewer), ...PARAMS, Array.from({ length: 16 }, (_, i) => getAddress(`0x${(i + 1).toString(16).padStart(40, '0')}`))])).deploymentTransaction.hash });
+    console.log(`      v6 deployment with 16 nodes: ${gasUsed} gas`);
+    assert.ok(gasUsed < 8_000_000n);
+  });
+});
+
+describe('ADV #190: page answers any limit', () => {
+  const HUGE = 2n ** 256n - 1n;
+  it('live (as found): v5 reverts on start + limit past uint256', async () => {
+    const s = await deployLive();
+    await fund(s, alice);
+    for (const t of ['One', 'Two']) await s.board.write.propose([4, 0, t, 'Body', ''], as(alice));
+    await assert.rejects(s.board.read.page([1n, HUGE]));
+  });
+
+  it('v6: a huge limit gives everything from start; an ordinary page is unchanged', async () => {
+    const s = await deployV3();
+    await fund(s, alice);
+    for (const t of ['One', 'Two', 'Three']) await s.board.write.propose([4, 0, t, 'Body', ''], as(alice));
+    const titles = async (start: bigint, limit: bigint) => (await s.board.read.page([start, limit])).map((v: any) => v.title);
+    assert.deepEqual(await titles(1n, HUGE), ['Two', 'Three']);
+    assert.deepEqual(await titles(0n, HUGE), ['One', 'Two', 'Three']);
+    assert.deepEqual(await titles(0n, 2n), ['One', 'Two']);
+    assert.deepEqual(await titles(1n, 2n), ['Two', 'Three']);
+    assert.deepEqual(await titles(1n, 0n), []);
+    assert.deepEqual(await titles(3n, HUGE), []);
+    assert.deepEqual(await titles(HUGE, HUGE), []);
   });
 });

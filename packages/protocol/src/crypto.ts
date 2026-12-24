@@ -320,7 +320,8 @@ export class KeyRing implements KeyRingState {
 
   /**
    * Seal a message for this user's other devices. Anyone else sees random bytes. With `pad`, the sealed output is
-   * one size bucket long (padding.ts), never over `max` bytes.
+   * one size bucket long (padding.ts). Padding never takes it over `max` bytes; a value that is already larger is sealed
+   * at its own size, so a caller with a hard limit checks the length of what comes back.
    */
   async sealSync(value: unknown, opts: { pad?: boolean; max?: number } = {}): Promise<Uint8Array> {
     const json = te.encode(JSON.stringify(value));

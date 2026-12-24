@@ -121,7 +121,7 @@ flowchart LR
 ```
 
 1. A KernelBoardV5 proposal is Adopted.
-2. The proposal is added to the public manifest (empty today), which fixes its position.
+2. The proposal is added to the public manifest (one entry today, proposal 4), which fixes its position.
 3. Each evaluator runs `scripts/registry-evaluator/evaluator.mjs sign-entry`: it reads the proposal from the chain,
    computes the entry hash and signs `(0x3690004, 6290369, committeeHash, index, entryHash, score, level)`, where
    `index` is the position in the manifest. The signature reveals the score, so the signatures are kept private.

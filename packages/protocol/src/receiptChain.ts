@@ -103,9 +103,9 @@ export interface ChainReport {
 
 /**
  * What must come before a step, per contribution: a job starts only on admitted work, applies only in a job that
- * started, and is evaluated only after it applied in that same job. Received and consented have no prerequisite.
+ * started, and is evaluated or settled only after it applied in that same job. Received and consented have no prerequisite.
  */
-const PREREQUISITE: Partial<Record<ReceiptEvent, ReceiptEvent>> = { job_started: 'admitted', applied: 'job_started', evaluated: 'applied' };
+const PREREQUISITE: Partial<Record<ReceiptEvent, ReceiptEvent>> = { job_started: 'admitted', applied: 'job_started', evaluated: 'applied', settled: 'applied' };
 const stepKey = (event: ReceiptEvent, b: ReceiptBody): string =>
   JSON.stringify([event, b.contribution_commitment, event === 'admitted' ? '' : b.job_id ?? '']);
 

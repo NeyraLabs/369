@@ -2,5 +2,12 @@
   "version": 1,
   "chainId": 6290369,
   "board": "0x4ce0495cf9b6b925ee37623a14c262a46f14395f",
-  "entries": []
+  "entries": [
+    {
+      "proposal": 4,
+      "contentHash": "0166e4442ffed0224ac9fe1ffc7b629cdf3feda979ce8ded2ffc7ea8c31c8be3",
+      "entryHash": "26047397207783746345689453021578569132140731598093605267865144583515353940948",
+      "level": 2
+    }
+  ]
 }

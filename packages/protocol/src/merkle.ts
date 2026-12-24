@@ -9,6 +9,13 @@ const te = new TextEncoder();
 
 const hexBytes = (h: string): Uint8Array => Uint8Array.from(h.match(/../g) ?? [], (x) => parseInt(x, 16));
 
+/**
+ * A member the root is defined over: 64 lowercase hex characters. `merkleRoot` hashes what it is given, so a member of
+ * another length could be cut or padded into the same node bytes: whoever takes members from outside checks them with
+ * this first and refuses the one item (the hash itself stays as it is, or every root anchored so far would change).
+ */
+export const isMerkleLeaf = (x: unknown): x is string => typeof x === 'string' && /^[0-9a-f]{64}$/.test(x);
+
 /** Binary Merkle root (hex) over 32-byte hex leaves, sorted so order cannot change it. Empty set → hash of nothing. */
 export async function merkleRoot(leaves: readonly string[]): Promise<string> {
   if (leaves.length === 0) return toHex(await sha256(te.encode('drive369/v3/merkle/empty')));
