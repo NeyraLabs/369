@@ -433,6 +433,18 @@ export function bitcoinGap(rows, now, { alertS = 3 * 3600, verifiedAlertS = 12 *
 }
 
 /**
+ * The one word for the stamps. After a start the files are read first: until the first round over them ends, a stamp not
+ * read yet is neither missing nor late, and the state is 'starting'. A stamp that was read and does not hold, or a broken
+ * index, is a mismatch at once. A first round that has not ended after `limitMs` excuses nothing any more.
+ */
+export function stampsStarting(firstRoundDone, sinceStartMs, limitMs = 5 * 60_000) {
+  return !firstRoundDone && sinceStartMs < limitMs;
+}
+export function bitcoinState({ failures, broken, late, starting }) {
+  return failures || broken ? 'mismatch' : starting ? 'starting' : late ? 'stale' : 'running';
+}
+
+/**
  * The seconds without a block, by hour (unix hour → seconds), for a gap from one block's time to the next: a block is
  * due every 2 s, so a gap over 6 s counts as down from 2 s after the earlier block until the later one, split over the
  * hours it covers (a halt across midnight belongs to both days).

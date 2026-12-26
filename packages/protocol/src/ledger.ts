@@ -311,7 +311,12 @@ export class RewardLedger {
       const revoked = this.revokedAt.get(c);
       const started = lastStart.get(key);
       if (revoked !== undefined && started !== undefined && started >= revoked && (r.body.event_type === 'applied' || r.body.event_type === 'evaluated')) {
-        if (r.body.event_type === 'applied') this.consentViolationList.push({ commitment: c, operator: signer, job: r.body.job_id ?? '', startedAt: started, revokedAt: revoked });
+        if (r.body.event_type === 'applied') {
+          const job = r.body.job_id ?? '';
+          // re-ingesting the same chain must not record the same evidence twice
+          const seen = this.consentViolationList.some((v) => v.commitment === c && v.operator === signer && v.job === job && v.startedAt === started && v.revokedAt === revoked);
+          if (!seen) this.consentViolationList.push({ commitment: c, operator: signer, job, startedAt: started, revokedAt: revoked });
+        }
         continue;
       }
       if (r.body.event_type === 'applied' && !this.used.has(c)) { this.used.set(c, { job: r.body.job_id ?? '' }); n += 1; }
@@ -394,7 +399,7 @@ export class RewardLedger {
 
   /** Eligible contributions for the next batch, sorted. */
   eligible(): string[] {
-    return [...this.used.keys(), ...this.services.keys()].filter((k) => this.weightOf(k) > 0n).sort();
+    return [...new Set([...this.used.keys(), ...this.services.keys()])].filter((k) => this.weightOf(k) > 0n).sort();
   }
 
   /**

@@ -20,6 +20,8 @@ export interface Blockstore {
    * find the file's other blocks: holders announce a file by its root, not by each of its blocks. Optional.
    */
   reading?(root: string): void;
+  /** True for a store that only fetches, and checks what it fetches: it holds no copy that could be set aside. */
+  readonly fetchOnly?: boolean;
 }
 
 export class BlockVerificationError extends Error {
@@ -98,6 +100,23 @@ export class TieredBlockstore implements Blockstore {
   async has(cid: string): Promise<boolean> {
     for (const tier of this.tiers) if (await tier.has(cid).catch(() => false)) return true;
     return false;
+  }
+
+  /**
+   * Sets aside the copies that do not match the CID and no others: deleting from every tier would take a good copy
+   * behind a corrupt one with it. Every corrupt one, because `get` copies a lower tier's bytes into the first.
+   */
+  async quarantine(cid: string): Promise<void> {
+    const results = await Promise.allSettled(this.tiers.map(async (tier) => {
+      // a fetch-only tier is not asked at all: its has and get would download the block; the others are asked has
+      // first, so that one which also fetches (the swarm) is not sent after a block it does not hold
+      if (tier.fetchOnly || !(await tier.has(cid))) return;
+      const bytes = await tier.get(cid);
+      if (bytes === undefined || await verifyBlock(bytes, cid)) return;
+      await (tier.quarantine ? tier.quarantine(cid) : tier.delete(cid));
+    }));
+    const failures = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failures.length) throw new AggregateError(failures.map((r): unknown => r.reason), `quarantine failed on ${failures.length} tier(s)`);
   }
 
   /** Deletes from every tier; rejects with an AggregateError when any tier failed, so a block a tier still holds is not reported gone. */
@@ -195,12 +214,18 @@ export class IDBTable<T> {
   async get(key: string): Promise<T | undefined> {
     return requestToPromise((await this.tx('readonly')).get(key)) as Promise<T | undefined>;
   }
-  async put(key: string, value: T): Promise<void> {
-    await requestToPromise((await this.tx('readwrite')).put(value, key));
+  /** A write is done when its transaction commits: one can still abort after the request succeeded. */
+  private async write(run: (store: IDBObjectStore) => IDBRequest): Promise<void> {
+    const store = await this.tx('readwrite');
+    const tx = store.transaction;
+    const req = run(store);
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? req.error ?? new Error('IndexedDB transaction aborted'));
+    });
   }
-  async delete(key: string): Promise<void> {
-    await requestToPromise((await this.tx('readwrite')).delete(key));
-  }
+  put(key: string, value: T): Promise<void> { return this.write((store) => store.put(value, key)); }
+  delete(key: string): Promise<void> { return this.write((store) => store.delete(key)); }
   async has(key: string): Promise<boolean> {
     return (await requestToPromise((await this.tx('readonly')).count(key))) > 0;
   }

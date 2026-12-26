@@ -34,7 +34,17 @@
  *                                              moved, the RetiredGuardian pauses it again (`freeze`).
  *   5. (changeDelay later) ISSUER_KEY_FILE=… STAGE=retire-v2-finish  the RetiredRole takes v2's issuer role. v2 has
  *                                              no live issuer, guardian or meter, and stays paused for good.
- *   Then point the meter service and the explorer at v3 (packages/node/src/creditLog.ts AGENCY_CREDITS_ADDRESS,
+ *
+ *   The billing service's own role on v3, any time after `migrate` and before a payment is taken:
+ *   6. ISSUER_KEY_FILE=… STAGE=minter-propose MINTER=0x… MINT_CAP=…   proposes the billing key as v3's minter, with what
+ *                                              it may mint a day (and, counted apart, take back). Also how the key or the
+ *                                              ceiling is changed later.
+ *   7. (changeDelay later, within 7 days) ISSUER_KEY_FILE=… STAGE=minter-set   gives it the role.
+ *   At any time: ISSUER_KEY_FILE=… or GUARDIAN_KEY_FILE=… STAGE=minter-drop    takes the role away at once.
+ *
+ *   Billing and the meter are stopped before stage 0 (docs/ops/CREDITS-V3.md).
+ *
+ *   Then point the meter service (CREDITS_ADDRESS, and PREVIOUS_CREDITS = v2) and the explorer at v3 (packages/node/src/creditLog.ts AGENCY_CREDITS_ADDRESS,
  *   deploy/explorer CREDITS_ADDRESSES) and keep the agency's invitations going on v3: members are not carried over (an
  *   account joins only by accepting), so the admin invites them again and moves their credits to them.
  *
@@ -43,19 +53,19 @@
  * runs every stage there against a copy of the live state's shape).
  */
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { encodeDeployData, encodeFunctionData, getAddress, keccak256, parseAbi, toHex, type Abi, type Address, type Hex } from 'viem';
+import { encodeDeployData, encodeFunctionData, getAddress, keccak256, parseAbi, parseAbiItem, toHex, type Abi, type Address, type Hex } from 'viem';
 import type { PrivateKeyAccount } from 'viem/accounts';
 import { address, addressList, artifact, assertChain, connect, keyFrom, need, rehearse, report, stepper, writeRecord, type StepRecord } from './lib/signedSteps.ts';
 
 const DEAD: Address = '0x000000000000000000000000000000000000dEaD';
 const stage = need('STAGE');
-const stages = ['pause-v2', 'migrate', 'retire-v1', 'retire-v2-propose', 'repause-v2', 'retire-v2-hand', 'retire-v2-finish'];
+const stages = ['pause-v2', 'migrate', 'retire-v1', 'retire-v2-propose', 'repause-v2', 'retire-v2-hand', 'retire-v2-finish', 'minter-propose', 'minter-set', 'minter-drop'];
 // stages that may run more than once: each run's steps are named after the pause they replace
 // retire-v2-propose until v2's guardian has moved (a proposal not carried out within 7 days lapses and is made again), and
 // retire-v2-hand too: its handover lapses if retire-v2-finish comes late, and is then opened again (it asks for v2's issuer
 // key, which v2 no longer knows once the RetiredRole has the role)
 // pause-v2 until the migration is done: v2's issuer may lift the guardian's pause after changeDelay, and it is then made again
-const repeatable = new Set(['pause-v2', 'repause-v2', 'retire-v2-propose', 'retire-v2-hand']);
+const repeatable = new Set(['pause-v2', 'repause-v2', 'retire-v2-propose', 'retire-v2-hand', 'minter-propose', 'minter-set', 'minter-drop']);
 if (!stages.includes(stage)) throw new Error(`STAGE must be one of ${stages.join(', ')}`);
 const whole = (k: string, d: string): bigint => { const v = process.env[k] ?? d; if (!/^\d{1,12}$/.test(v) || BigInt(v) === 0n) throw new Error(`${k} must be a whole number ≥ 1`); return BigInt(v); };
 
@@ -66,7 +76,7 @@ try { writeFileSync(lockPath, `${process.pid}\n`, { flag: 'wx' }); } catch {
 }
 process.on('exit', () => { try { unlinkSync(lockPath); } catch { /* already gone */ } });
 const kept = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, 'utf8')) as Rec : null;
-type Rec = StepRecord & { at: string; params?: Record<string, unknown>; v3?: Address; retired?: Address; retiredGuardian?: Address; start?: { held: string; revoked: string }; accepted?: string; leftOut?: string; moved?: string; meterWaited?: string; stages: Record<string, string> };
+type Rec = StepRecord & { at: string; params?: Record<string, unknown>; v3?: Address; retired?: Address; retiredGuardian?: Address; start?: { held: string; revoked: string }; accepted?: string; leftOut?: string; moved?: string; meterWaited?: string; stages: Record<string, string>; minter?: { address: Address; cap: string } };
 const record: Rec = kept ?? { at: new Date().toISOString(), steps: {}, stages: {} };
 const save = (): void => writeRecord(recordPath, record);
 if (record.stages[stage] && !repeatable.has(stage)) throw new Error(`stage ${stage} is done (${record.stages[stage]}): the record is never run twice`);
@@ -88,7 +98,9 @@ const V1_ABI = parseAbi([
 const read = (to: Address, abi: Abi, functionName: string, args: readonly unknown[] = []) => pub.readContract({ address: to, abi, functionName, args } as never) as Promise<unknown>;
 const call = (abi: Abi, functionName: string, args: unknown[] = []): Hex => encodeFunctionData({ abi, functionName, args } as never);
 const run = stepper(pub, send, record, save);
-await run.resume();
+// the emergency stage waits for no one else's step: one of a key taken off the allowlist may never land
+const dropBy = stage === 'minter-drop' ? keyFrom(process.env.GUARDIAN_KEY_FILE ? 'GUARDIAN_KEY_FILE' : 'ISSUER_KEY_FILE') : null;
+await run.resume(dropBy?.address);
 const signerIs = async (key: PrivateKeyAccount, contract: Address, role: 'issuer' | 'guardian') => {
   const holder = getAddress(await read(contract, V2.abi, role) as string);
   if (holder !== getAddress(key.address)) throw new Error(`the key given is not ${contract}'s ${role} (${holder})`);
@@ -432,4 +444,65 @@ if (stage === 'retire-v2-finish') {
     ['v2 holds nothing', await read(v2, V2.abi, 'totalSupply'), 0n],
   ])) process.exit(1);
   finish();
+}
+
+// ── the billing service's role on v3 ────────────────────────────────────────────────────────────────────────────────
+
+if (stage.startsWith('minter-')) {
+  if (!record.stages.migrate || !record.v3) throw new Error('STAGE=migrate first: there is no v3 yet');
+  const v3 = record.v3;
+  const is = async (): Promise<[Address, bigint]> => [getAddress(await read(v3, V3.abi, 'minter') as string), await read(v3, V3.abi, 'mintCap') as bigint];
+  const signedBy = async (key: PrivateKeyAccount, role: 'issuer' | 'guardian') => {
+    const holder = getAddress(await read(v3, V3.abi, role) as string);
+    if (holder !== getAddress(key.address)) throw new Error(`the key given is not v3's ${role} (${holder})`);
+  };
+  if (stage === 'minter-propose') {
+    const issuer = keyFrom('ISSUER_KEY_FILE');
+    await signedBy(issuer, 'issuer');
+    const minter = getAddress(address('MINTER')), cap = whole('MINT_CAP', '');
+    if (cap < 100_000n) throw new Error('MINT_CAP must be at least 100000: billing sends parts of that size and does not start under a lower ceiling');
+    // refused by the contract only a day later, at minter-set: said now
+    const roles = await Promise.all(['issuer', 'guardian', 'meter', 'pendingIssuer'].map((f) => read(v3, V3.abi, f)));
+    if (roles.some((a) => getAddress(a as string) === minter)) throw new Error('MINTER holds another role on v3: the billing service needs a key of its own');
+    if (await read(v3, V3.abi, 'agencyOf', [minter]) !== `0x${'0'.repeat(64)}`) throw new Error('MINTER is a member of an agency: the billing service needs a key of its own');
+    const id = await read(v3, V3.abi, 'minterChangeId', [minter, cap]) as Hex, at = await read(v3, V3.abi, 'readyAt', [id]) as bigint;
+    if (at === 0n || await now() >= at + 7n * 86_400n) await run.step(numbered('v3 proposeMinter'), issuer, v3, call(V3.abi, 'proposeMinter', [minter, cap]), 200_000n);
+    record.minter = { address: minter, cap: cap.toString() };
+    finish();
+    const from = await read(v3, V3.abi, 'readyAt', [id]) as bigint;
+    console.log(`next: STAGE=minter-set from ${new Date(Number(from) * 1000).toISOString()}, within 7 days`);
+  } else if (stage === 'minter-set') {
+    if (!record.minter) throw new Error('STAGE=minter-propose first');
+    const issuer = keyFrom('ISSUER_KEY_FILE');
+    await signedBy(issuer, 'issuer');
+    const want = record.minter;
+    const [had, cap] = await is();
+    if (had !== want.address || cap.toString() !== want.cap) await run.step(numbered('v3 setMinter'), issuer, v3, call(V3.abi, 'setMinter', [want.address, BigInt(want.cap)]), 200_000n);
+    const [got, gotCap] = await is();
+    if (report([['v3 minter', got, want.address], ['v3 mintCap', gotCap, BigInt(want.cap)]])) process.exit(1);
+    finish();
+  } else {
+    const role = process.env.GUARDIAN_KEY_FILE ? 'guardian' : 'issuer';
+    const key = dropBy!;
+    await signedBy(key, role);
+    if (BigInt((await is())[0]) !== 0n) await run.step(numbered('v3 dropMinter'), key, v3, call(V3.abi, 'dropMinter'), 200_000n);
+    // whatever is proposed for the role goes too: a setMinter the issuer signed before (landed by a later stage), or one a
+    // copied issuer key sends, would give the role straight back
+    const event = parseAbiItem('event ChangeProposed(bytes32 indexed id, string what, bytes data, uint256 readyAt)');
+    const head = await pub.getBlockNumber({ cacheTime: 0 }), ids = new Set<Hex>();
+    const cancel = async (id: Hex): Promise<void> => {
+      if (await read(v3, V3.abi, 'readyAt', [id]) !== 0n) await run.step(numbered('v3 cancelChange minter'), key, v3, call(V3.abi, 'cancelChange', [id]), 200_000n);
+    };
+    // the one this record knows first, before any log is read
+    if (record.minter) await cancel(await read(v3, V3.abi, 'minterChangeId', [record.minter.address, BigInt(record.minter.cap)]) as Hex);
+    // the network refuses a log query over 5,000 blocks
+    for (let from = BigInt(record.steps['deploy v3']!.block!); from <= head; from += 4_000n) {
+      for (const l of await pub.getLogs({ address: v3, event, fromBlock: from, toBlock: from + 3_999n < head ? from + 3_999n : head })) if (l.args.what === 'minter') ids.add(l.args.id!);
+    }
+    for (const id of ids) await cancel(id);
+    const open = (await Promise.all([...ids].map((id) => read(v3, V3.abi, 'readyAt', [id])))).filter((at) => at !== 0n).length;
+    if (report([['v3 has no minter', (await is())[0], '0x0000000000000000000000000000000000000000'], ['no minter is proposed', open, 0]])) process.exit(1);
+    finish();
+    console.log('if the issuer key may be copied too, watch ChangeProposed events and run this again: that key can propose a minter anew, a day ahead');
+  }
 }

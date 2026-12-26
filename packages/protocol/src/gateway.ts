@@ -50,6 +50,7 @@ export interface GatewayOptions {
 }
 
 export class GatewayBlockstore implements Blockstore {
+  readonly fetchOnly = true;
   private readonly gateways: readonly string[];
   private readonly timeoutMs: number;
   private readonly fetchImpl: typeof fetch;

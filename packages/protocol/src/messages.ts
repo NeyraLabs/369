@@ -403,12 +403,14 @@ const V3_PLAIN_MAX = MAX_SEALED_MESSAGE + V3_OVERHEAD;
 export async function sealMessage(sender: Identity, senderMailbox: Mailbox, to: Recipient, body: Omit<MessageBody, 'boxKey'> & { boxKey?: string }, opts: { pad?: boolean; sealedSender?: boolean } = {}): Promise<Envelope> {
   const json = te.encode(JSON.stringify({ ...body, boxKey: body.boxKey ?? senderMailbox.boxKey }));
   if (json.length > MAX_MESSAGE_BYTES) throw new IdentityError(`message over ${MAX_MESSAGE_BYTES} bytes`);
+  // a Ghost ID typed in its groups of four (formatGhostId) names the same person: the envelope carries the one spelling
+  const recipient = to.ghostId.replace(/\s+/g, '').toLowerCase();
   if (opts.sealedSender && boxKeyVersion(to.boxKey) === 2) {
     const id = base32Encode(crypto.getRandomValues(new Uint8Array(16)));
     const { cipherText, sharedSecret } = XWing.encapsulate(base32Decode(to.boxKey));
     const key = await aesFromShared(sharedSecret, MSG_INFO_PQ_V3);
     sharedSecret.fill(0);
-    const head = { to: to.ghostId.toLowerCase(), kem: base32Encode(cipherText), id };
+    const head = { to: recipient, kem: base32Encode(cipherText), id };
     // the sender line, a newline, then the body's own bytes (not re-quoted inside more JSON: its size stays its size)
     const line = te.encode(`${JSON.stringify({ from: sender.ghostId, sig: base32Encode(await sender.sign(await v3Signed(head, json))) })}\n`);
     const inner = concat(line, json);
@@ -426,7 +428,7 @@ export async function sealMessage(sender: Identity, senderMailbox: Mailbox, to: 
     const { cipherText, sharedSecret } = XWing.encapsulate(base32Decode(to.boxKey));
     const key = await aesFromShared(sharedSecret, MSG_INFO_PQ);
     sharedSecret.fill(0);
-    const head = { v: 2 as const, id, to: to.ghostId.toLowerCase(), from: sender.ghostId, kem: base32Encode(cipherText) };
+    const head = { v: 2 as const, id, to: recipient, from: sender.ghostId, kem: base32Encode(cipherText) };
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad(head) as BufferSource }, key, plain as BufferSource));
     const partial = { ...head, iv: base32Encode(iv), ct: base32Encode(ct) };
@@ -436,7 +438,7 @@ export async function sealMessage(sender: Identity, senderMailbox: Mailbox, to: 
   let eph: { priv: CryptoKey; pub: Uint8Array };
   try { eph = await importX25519Private(seed); } finally { seed.fill(0); }
   const key = await messageKey(eph.priv, base32Decode(to.boxKey));
-  const head = { v: 1 as const, id, to: to.ghostId.toLowerCase(), from: sender.ghostId, eph: base32Encode(eph.pub) };
+  const head = { v: 1 as const, id, to: recipient, from: sender.ghostId, eph: base32Encode(eph.pub) };
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource, additionalData: aad(head) as BufferSource }, key, plain as BufferSource));
   const partial = { ...head, iv: base32Encode(iv), ct: base32Encode(ct) };

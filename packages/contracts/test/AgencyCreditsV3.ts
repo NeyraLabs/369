@@ -7,7 +7,7 @@ import { keccak256, toHex, type Address } from 'viem';
 
 // DRIVE 369 Network runs Shanghai: the contract is tested on the hardfork it is deployed to
 const { viem } = await network.create({ override: { hardfork: 'shanghai' } });
-const [issuer, guardian, meter, admin, memberA, memberB, otherAdmin, stranger, nextMeter, nextIssuer, nextGuardian] = await viem.getWalletClients();
+const [issuer, guardian, meter, admin, memberA, memberB, otherAdmin, stranger, nextMeter, nextIssuer, nextGuardian, minter, buyer, nextMinter] = await viem.getWalletClients();
 const test = await viem.getTestClient();
 const AGENCY = keccak256(toHex('agency:pilot'));
 const OTHER = keccak256(toHex('agency:other'));
@@ -714,5 +714,168 @@ describe('AgencyCreditsV3: every guard refuses what it should', () => {
     await c.write.proposeIssuer([addr(nextIssuer)], { account: guardian!.account });
     await later(14n * DAY + 60n); // past the unapproved handover's 7 days plus its week to be accepted
     await fails(c.write.acceptIssuer({ account: nextIssuer!.account }), 'Expired');
+  });
+});
+
+describe('AgencyCreditsV3: credits for payments', () => {
+  const CAP = 5_000n;
+  const PAY = 'stripe:cs_1';
+  const as = (x: typeof minter) => ({ account: x!.account });
+  const give = async (c: Awaited<ReturnType<typeof credits>>, who = minter, cap = CAP) => {
+    await c.write.proposeMinter([addr(who), cap], as(issuer));
+    await later(DAY);
+    await c.write.setMinter([addr(who), cap], as(issuer));
+  };
+  const SHOP = keccak256(toHex('agency:buyer'));
+  /** A contract with a minter and one buyer, who has an agency of their own. */
+  const shop = async () => { const c = await credits(); await give(c); await c.write.createAgency([SHOP, addr(buyer), 'Buyer'], as(minter)); return c; };
+  const payment = (c: Awaited<ReturnType<typeof credits>>, p = PAY) => c.read.payments([keccak256(toHex(p))]);
+
+  it('pay, use, run out: minted once per payment, burnt by use', async () => {
+    const c = await shop(); const before = await c.read.totalSupply();
+    await c.write.mintPaid([SHOP, addr(buyer), 1_000n, PAY], as(minter));
+    const [issued] = await c.getEvents.Issued();
+    assert.deepEqual([issued!.args.amount, issued!.args.memo], [1_000n, PAY]);
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1_000n, PAY], as(minter)), 'AlreadyPaid');
+    await fails(c.write.mintPaid([AGENCY, addr(memberA), 1n, PAY], as(minter)), 'AlreadyPaid'); // nor to someone else
+    await c.write.consume([addr(buyer), 3n, 'office:steps', ref('b1')], as(meter));
+    assert.equal(await c.read.balanceOf([addr(buyer)]), 997n);
+    assert.equal(await c.read.totalSupply(), before + 997n);
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 0n, 'p2'], as(minter)), 'ZeroAmount');
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1n, ''], as(minter)), 'ZeroRef');
+    await fails(c.write.mintPaid([SHOP, addr(memberA), 1n, 'p2'], as(minter)), 'NotMember');
+    await fails(c.write.mintPaid([keccak256(toHex('none')), addr(stranger), 1n, 'p2'], as(minter)), 'UnknownAgency');
+  });
+
+  it('a refund burns what is left and writes down what was spent; sent twice it counts once', async () => {
+    const c = await shop();
+    await c.write.mintPaid([SHOP, addr(buyer), 1_000n, PAY], as(minter));
+    await c.write.reversePaid([PAY, 200n], as(minter)); // a partial refund
+    await fails(c.write.reversePaid([PAY, 200n], as(minter)), 'NothingToReverse');
+    await c.write.consume([addr(buyer), 300n, 'office:steps', ref('b1')], as(meter));
+    await fails(c.write.reversePaid([PAY, 1_001n], as(minter)), 'InsufficientCredits');
+    await c.write.reversePaid([PAY, 1_000n], as(minter)); // 500 are left of the 800 still to take back
+    assert.equal(await c.read.balanceOf([addr(buyer)]), 0n);
+    const [, , amount, reversed, shortfall] = await payment(c);
+    assert.deepEqual([amount, reversed, shortfall], [1_000n, 1_000n, 300n]);
+    const [, , a, consumed, revoked] = await c.read.agencies([SHOP]);
+    assert.deepEqual([a, consumed, revoked], [1_000n, 300n, 700n]);
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1_000n, PAY], as(minter)), 'AlreadyPaid'); // reversed is not unpaid
+    await fails(c.write.reversePaid(['stripe:never', 1n], as(minter)), 'NotPaid');
+  });
+
+  it('a refund after the buyer left takes from the agency\'s admin, never from the account\'s new agency', async () => {
+    const c = await shop();
+    await c.write.mintPaid([AGENCY, addr(memberB), 100n, PAY], as(minter));
+    await c.write.reclaim([AGENCY, addr(memberB), 100n], as(admin));
+    await c.write.removeMember([AGENCY, addr(memberB)], as(admin));
+    await c.write.inviteMember([OTHER, addr(memberB)], as(otherAdmin));
+    await c.write.acceptInvite([OTHER], as(memberB));
+    await c.write.issue([OTHER, addr(memberB), 50n, 'x'], as(issuer));
+    await c.write.reversePaid([PAY, 100n], as(minter));
+    assert.equal(await c.read.balanceOf([addr(memberB)]), 50n);
+    assert.equal(await c.read.balanceOf([addr(admin)]), 0n);
+  });
+
+  it('a stolen minter key: a day\'s ceiling each way, nothing else, and out at once', async () => {
+    const c = await shop();
+    await c.write.mintPaid([SHOP, addr(buyer), CAP, 'a'], as(minter));
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1n, 'b'], as(minter)), 'OverDayCap');
+    await c.write.reversePaid(['a', CAP], as(minter));
+    await later(DAY);
+    await c.write.mintPaid([SHOP, addr(buyer), CAP, 'b'], as(minter));
+    await later(DAY / 2n);
+    await c.write.reversePaid(['b', 1n], as(minter)); // counted from its own first use
+    await fails(c.write.reversePaid(['b', CAP + 1n], as(minter)), 'InsufficientCredits');
+    for (const p of [
+      c.write.issue([SHOP, addr(buyer), 1n, 'x'], as(minter)), c.write.revoke([AGENCY, addr(memberA), 1n, 'x'], as(minter)),
+      c.write.refund([ref('x'), 1n, 'x'], as(minter)), c.write.proposeLimits([1n, 1n], as(minter)), c.write.proposeMinter([addr(minter), 9n ** 9n], as(minter)),
+      c.write.proposeAgencyAdmin([AGENCY, addr(stranger)], as(minter)), c.write.clearInvite([addr(stranger)], as(minter)), c.write.approveIssuer([addr(stranger)], as(minter)),
+    ]) await fails(p, 'NotIssuer');
+    await fails(c.write.dropMinter(as(minter)), 'NotGuardian');
+    await c.write.dropMinter(as(guardian));
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1n, 'c'], as(minter)), 'NotMinter');
+    await fails(c.write.reversePaid(['b', CAP], as(minter)), 'NotMinter');
+    await fails(c.write.createAgency([keccak256(toHex('n')), addr(stranger), 'x'], as(minter)), 'NotIssuer');
+    await fails(c.write.dropMinter(as(issuer)), 'ZeroAddress');
+  });
+
+  it('under a pause nothing is minted or reversed, and the minter can still be dropped', async () => {
+    const c = await shop(); await c.write.mintPaid([SHOP, addr(buyer), 10n, PAY], as(minter));
+    await c.write.pause(as(guardian));
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 10n, 'q'], as(minter)), 'IsPaused');
+    await fails(c.write.reversePaid([PAY, 10n], as(minter)), 'IsPaused');
+    await fails(c.write.createAgency([keccak256(toHex('n')), addr(stranger), 'x'], as(minter)), 'IsPaused');
+    await c.write.dropMinter(as(issuer));
+  });
+
+  it('the role is given after the delay, can be cancelled by the guardian, and starts empty', async () => {
+    const c = await credits();
+    assert.equal(BigInt(await c.read.minter()), 0n);
+    await fails(c.write.mintPaid([AGENCY, addr(memberA), 1n, PAY], as(issuer)), 'NotMinter');
+    await c.write.proposeMinter([addr(minter), CAP], as(issuer));
+    await fails(c.write.setMinter([addr(minter), CAP], as(issuer)), 'TooEarly');
+    await fails(c.write.setMinter([addr(minter), CAP + 1n], as(issuer)), 'NotProposed'); // the ceiling is part of what was proposed
+    await c.write.cancelChange([await c.read.minterChangeId([addr(minter), CAP])], as(guardian));
+    await later(DAY);
+    await fails(c.write.setMinter([addr(minter), CAP], as(issuer)), 'NotProposed');
+    await fails(c.write.proposeMinter([addr(minter), 0n], as(issuer)), 'ZeroAmount');
+    await fails(c.write.proposeMinter([`0x${'0'.repeat(40)}`, 1n], as(issuer)), 'ZeroAddress');
+    await fails(c.write.proposeMinter([addr(minter), 1n], as(stranger)), 'NotIssuer');
+  });
+
+  it('the minter shares its key with no other role and joins no agency', async () => {
+    const c = await shop();
+    // others may not become the minter
+    for (const who of [issuer, meter, guardian, memberA]) {
+      await c.write.proposeMinter([addr(who), CAP], as(issuer)); await later(DAY);
+      await fails(c.write.setMinter([addr(who), CAP], as(issuer)), 'RoleIsMember');
+    }
+    // the minter may not become another
+    await c.write.proposeMeter([addr(minter)], as(issuer)); await later(DAY);
+    await fails(c.write.setMeter([addr(minter)], as(issuer)), 'RoleIsMember');
+    await fails(c.write.approveIssuer([addr(minter)], as(issuer)), 'RoleIsMember');
+    await fails(c.write.proposeIssuer([addr(minter)], as(guardian)), 'RoleIsMember');
+    await c.write.proposeGuardian([addr(minter)], as(issuer)); await later(7n * DAY);
+    await fails(c.write.setGuardian([addr(minter)], as(issuer)), 'RoleIsMember');
+    await fails(c.write.createAgency([keccak256(toHex('n')), addr(minter), 'x'], as(issuer)), 'RoleIsMember');
+    // nor an address on its way to being the issuer
+    await c.write.approveIssuer([addr(nextIssuer)], as(issuer));
+    await c.write.proposeMinter([addr(nextIssuer), CAP], as(issuer)); await later(DAY);
+    await fails(c.write.setMinter([addr(nextIssuer), CAP], as(issuer)), 'RoleIsMember');
+    await c.write.proposeIssuer([addr(nextIssuer)], as(guardian)); await later(6n * DAY + 1n);
+    await fails(c.write.setMinter([addr(nextIssuer), CAP], as(issuer)), 'RoleIsMember');
+  });
+
+  it('a new minter or ceiling replaces the old one; payments stay counted', async () => {
+    const c = await shop(); await c.write.mintPaid([SHOP, addr(buyer), 10n, PAY], as(minter));
+    await give(c, nextMinter, 20n);
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 1n, 'q'], as(minter)), 'NotMinter');
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 10n, PAY], as(nextMinter)), 'AlreadyPaid');
+    await fails(c.write.mintPaid([SHOP, addr(buyer), 21n, 'q'], as(nextMinter)), 'OverDayCap');
+    await c.write.reversePaid([PAY, 10n], as(nextMinter)); // what the old key minted can be taken back
+  });
+
+  it('opens at most MAX_OPENED agencies a day', async () => {
+    const c = await credits(); await give(c); const max = Number(await c.read.MAX_OPENED());
+    const open = (i: number, by = minter) => c.write.createAgency([keccak256(toHex(`n${i}`)), `0x${(i + 10_000).toString(16).padStart(40, '0')}`, 'x'], as(by));
+    for (let i = 0; i < max; i++) await open(i);
+    await fails(open(max), 'OverDayCap');
+    await open(max, issuer); // the issuer is not held up by it
+    await later(DAY); await open(max + 1);
+  });
+
+  it('a stolen meter key spends at most maxIssue a day over all accounts', async () => {
+    const c = await credits(1_000n, 1_500n + 100_000n);
+    await c.write.issue([AGENCY, addr(memberB), 1_500n, 'x'], as(issuer));
+    await c.write.proposeLimits([1_000n, 1_500n], as(issuer)); await later(DAY);
+    await c.write.setLimits([1_000n, 1_500n], as(issuer));
+    await c.write.consume([addr(memberA), 1_000n, 'x', ref('1')], as(meter));
+    await fails(c.write.consume([addr(memberB), 501n, 'x', ref('2')], as(meter)), 'OverDayCap');
+    await c.write.consume([addr(memberB), 500n, 'x', ref('2')], as(meter));
+    await later(3_601n);
+    await fails(c.write.consume([addr(memberA), 1n, 'x', ref('3')], as(meter)), 'OverDayCap'); // a new hour, the same day
+    await later(DAY);
+    await c.write.consume([addr(memberA), 1n, 'x', ref('3')], as(meter));
   });
 });

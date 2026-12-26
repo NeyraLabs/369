@@ -180,7 +180,8 @@ Addresses and deploy transactions: [audit/10-DEPLOYMENTS.md](audit/10-DEPLOYMENT
 
 ## Where to start a review
 
-Read [audit/01-WHAT-WE-BUILT.md](audit/01-WHAT-WE-BUILT.md) first (15 minutes), then pick a part:
+Read [audit/01-WHAT-WE-BUILT.md](audit/01-WHAT-WE-BUILT.md) first (15 minutes), then pick a part. For the smart contracts,
+start with the one-page map in [packages/contracts/contracts](packages/contracts/contracts/README.md):
 
 | Part | Code | Tests | Document |
 |---|---|---|---|
@@ -209,6 +210,7 @@ agency's brand, which is a neutral label here in the credits tests, scripts and 
 
 ```
 network/                     genesis.json (live, sha256 9093…3689) and a validator config template
+packages/contracts/contracts/ every smart contract, with a README that maps them: start there
 packages/contracts/          Solidity contracts for chain 6290369, Hardhat tests, deploy and role-switch scripts, deployments/
 packages/protocol/src/       composite ML-DSA-65 + Ed25519 signatures, key binding, signed envelopes, origin log rules,
                              OpenTimestamps proof checks, signed leaf requests
@@ -245,19 +247,19 @@ Requires Node.js 22.12 or later in the 22 line, 24, or 26 and later.
 ```bash
 npm ci
 npm run typecheck                 # TypeScript sources, the monorepo's compiler settings
-npx vitest run                    # PQ signatures, origin rules, OTS proofs, explorer checks, ZK tooling   (24 files, 195 tests)
+npx vitest run                    # PQ signatures, origin rules, OTS proofs, explorer checks, ZK tooling   (24 files, 198 tests)
 npm run test:zk                   # real circuit compiles and proofs, ~7 min, several GB RAM                (7 files, 22 tests)
 
 cd packages/contracts && npm ci   # after the root npm ci: one test imports a root file and its packages
 npx hardhat build
 npx hardhat test nodejs test/AgencyCredits.ts test/AgencyCreditsV2.ts test/AgencyCreditsV3.ts \
-  test/ChainInvariants.ts test/DaoChain.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts \
+  test/ChainInvariants.ts test/DaoChain.ts test/DaoInvariants.ts test/DaoV3.ts test/EpochAnchor.ts test/FoundingKernel.ts test/KernelBoardV4.ts \
   test/KernelBoardV6.ts test/OrganizationKeys.ts test/RegistryAnchor.ts test/RegistryAnchorV3.ts test/Run5F4Credits.ts \
-  test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 367 passing
+  test/ShanghaiGuard.ts test/SignatureDomains.ts test/SignedSteps.ts test/TestDrive369.ts test/VoiceMinterV2.ts   # 383 passing
 BOARD=KernelBoardV5 npx hardhat test nodejs test/KernelBoardV4.ts                             # the live board, 25 passing
 ```
 
-Counts are from a fresh copy of this repository on 2026-12-24 (Node 26, npm 11). `package-lock.json` keeps one
+Counts are from 2026-12-26 (Node 26, npm 11); the ZK suite was last run on 2026-12-24. `package-lock.json` keeps one
 hand-made entry, as the monorepo's does: o1js names a Windows native package that was never published, and without the
 entry `npm ci` on npm 11 refuses the lockfile.
 

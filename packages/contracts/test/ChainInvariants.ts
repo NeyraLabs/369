@@ -114,21 +114,27 @@ describe('RegistryAnchorV3 against a model, random calls', () => {
 
 describe('AgencyCreditsV3 against a model, random calls', () => {
   const DAY = 86_400, HOUR = 3_600;
-  const seen: Record<string, [number, number]> = { issue: [0, 0], revoke: [0, 0], refund: [0, 0], move: [0, 0], reclaim: [0, 0], spend: [0, 0], pause: [0, 0], unpause: [0, 0] };
+  const seen: Record<string, [number, number]> = { issue: [0, 0], revoke: [0, 0], refund: [0, 0], move: [0, 0], reclaim: [0, 0], spend: [0, 0], pause: [0, 0], unpause: [0, 0], mint: [0, 0], reverse: [0, 0], drop: [0, 0] };
   // together the sequences saw each call both accepted and refused, or they prove nothing about it
   after(() => { for (const [k, [yes, no]] of Object.entries(seen)) assert.ok(yes >= RUNS / 2 && no >= RUNS / 2, `${k}: ${yes} accepted, ${no} refused`); });
   for (let run = 0; run < RUNS; run++) {
     it(`run ${run}: every call is accepted or refused exactly as the model says, and credits are conserved`, async () => {
       const r = prng(3690n + BigInt(run));
-      const [issuer, guardian, meter] = w.slice(0, 3) as [Wallet, Wallet, Wallet]; const people = w.slice(3, 9);
+      const [issuer, guardian, meter] = w.slice(0, 3) as [Wallet, Wallet, Wallet]; const people = w.slice(3, 9); const minter = w[9]!;
       // every second run issues and revokes large amounts and rarely lets time pass, so the daily ceilings are met
-      const heavy = run % 2 === 1; const CAP = 60n; const MAX = 900n;
+      const heavy = run % 2 === 1; const CAP = 60n; const MAX = 900n; const MINT = 500n;
       const c = await viem.deployContract('AgencyCreditsV3', ['Pilot Credits', 'PLT', addr(issuer), addr(guardian), addr(meter), CAP, MAX, BigInt(DAY)]);
       const agencies = [h('agency:a'), h('agency:b')]; const teamOf = (i: number): number => (i < 3 ? 0 : 1); const adminOf = [0, 3];
       for (const [k, id] of agencies.entries()) {
         await c.write.createAgency([id, addr(people[adminOf[k]!]!), `agency ${k}`], { account: issuer.account });
         for (const m of [1, 2]) { await c.write.inviteMember([id, addr(people[k * 3 + m]!)], { account: people[k * 3]!.account }); await c.write.acceptInvite([id], { account: people[k * 3 + m]!.account }); }
       }
+      const giveMinter = async (): Promise<void> => {
+        await c.write.proposeMinter([addr(minter), MINT], { account: issuer.account }); await networkHelpers.time.increase(DAY);
+        await c.write.setMinter([addr(minter), MINT], { account: issuer.account });
+      };
+      await giveMinter(); let hasMinter = true;
+      const paid = new Map<string, { who: number; amount: bigint; reversed: bigint; shortfall: bigint }>();
       // the model: balances, totals per agency, charges, the two pauses, and the ceilings' windows
       const bal = people.map(() => 0n); const tot = [0, 1].map(() => ({ issued: 0n, consumed: 0n, revoked: 0n }));
       const charges = new Map<string, { who: number; left: bigint }>();
@@ -141,12 +147,30 @@ describe('AgencyCreditsV3 against a model, random calls', () => {
         const t = Number((await pub.getBlock()).timestamp) + 5; await networkHelpers.time.setNextBlockTimestamp(t);
         const paused: boolean = byGuardian || byIssuer;
         const i = r(people.length), j = r(people.length); const n = BigInt((heavy ? [40, 200, 300, 400] : [0, 1, 7, 40, 200, 700])[r(heavy ? 4 : 6)]!);
-        const what = ['issue', 'issue', 'revoke', 'move', 'spend', 'spend', 'refund', 'reclaim', 'move', 'pause'][heavy && r(2) ? r(3) : r(10)]!;
+        if (!hasMinter && r(6) === 0) { await giveMinter(); hasMinter = true; continue; }
+        const what = r(3) === 0 ? ['mint', 'mint', 'reverse', 'reverse', 'drop'][r(20) ? r(4) : 4]! : ['issue', 'issue', 'revoke', 'move', 'spend', 'spend', 'refund', 'reclaim', 'move', 'pause'][heavy && r(2) ? r(3) : r(10)]!;
         // now and then the wrong agency or the wrong caller
         const k = r(8) ? teamOf(i) : 1 - teamOf(i); const agency = agencies[k]!; const known = [...charges.keys()];
         const ref = what === 'refund' && known.length && r(5) ? known[r(known.length)]! : `u${r(60)}`; const charge = charges.get(ref);
         let name = what; let want = false; let got = false;
-        if (what === 'issue') {
+        const pay = [...paid.keys()]; const pref = pay.length && r(what === 'mint' ? 5 : 3) === (what === 'mint' ? 0 : 1) ? pay[r(pay.length)]! : what === 'reverse' && pay.length && r(4) ? pay[r(pay.length)]! : `p${r(400)}`; const p = paid.get(pref);
+        if (what === 'mint') {
+          const by = r(6) ? minter : [issuer, meter, people[j]!][r(3)]!; const x = room('mint', t, DAY);
+          want = by === minter && hasMinter && !paused && n > 0n && !p && teamOf(i) === k && x.used + n <= MINT;
+          got = await ok(c.write.mintPaid([agency, addr(people[i]!), n, pref], { account: by.account }));
+          if (want) { count('mint', x, n); paid.set(pref, { who: i, amount: n, reversed: 0n, shortfall: 0n }); bal[i]! += n; tot[k]!.issued += n; }
+        } else if (what === 'reverse') {
+          const by = r(6) ? minter : [issuer, guardian, people[j]!][r(3)]!; const total = p && r(5) ? (r(2) ? p.amount : p.amount / 2n) : n; const x = room('reverse', t, DAY);
+          const step_ = p ? total - p.reversed : 0n;
+          want = by === minter && hasMinter && !paused && !!p && total <= p.amount && step_ > 0n && x.used + step_ <= MINT;
+          got = await ok(c.write.reversePaid([pref, total], { account: by.account }));
+          if (want) { const b = bal[p!.who]! < step_ ? bal[p!.who]! : step_; count('reverse', x, step_); p!.reversed = total; p!.shortfall += step_ - b; bal[p!.who]! -= b; tot[teamOf(p!.who)]!.revoked += b; }
+        } else if (what === 'drop') {
+          const by = [issuer, guardian, meter, minter][r(4)]!;
+          want = hasMinter && (by === issuer || by === guardian);
+          got = await ok(c.write.dropMinter({ account: by.account }));
+          if (want) hasMinter = false;
+        } else if (what === 'issue') {
           const by = r(6) ? issuer : people[j]!; const x = room('issue', t, DAY);
           want = by === issuer && !paused && n > 0n && teamOf(i) === k && x.used + n <= MAX;
           got = await ok(c.write.issue([agency, addr(people[i]!), n, 'x'], { account: by.account }));
@@ -171,10 +195,10 @@ describe('AgencyCreditsV3 against a model, random calls', () => {
           got = await ok(c.write.reclaim([agency, addr(people[i]!), n], { account: people[by]!.account }));
           if (want) { bal[i]! -= n; bal[by]! += n; }
         } else if (what === 'spend') {
-          const by = r(6) ? meter : people[j]!; const m = r(3) ? BigInt(1 + r(30)) : n; const x = room(`spend ${i}`, t, HOUR);
-          want = by === meter && !paused && m > 0n && !charge && bal[i]! >= m && x.used + m <= CAP;
+          const by = r(6) ? meter : people[j]!; const m = r(3) ? BigInt(1 + r(30)) : n; const x = room(`spend ${i}`, t, HOUR); const all = room('spend', t, DAY);
+          want = by === meter && !paused && m > 0n && !charge && bal[i]! >= m && x.used + m <= CAP && all.used + m <= MAX;
           got = await ok(c.write.consume([addr(people[i]!), m, 'office:steps', h(ref)], { account: by.account }));
-          if (want) { count(`spend ${i}`, x, m); charges.set(ref, { who: i, left: m }); bal[i]! -= m; tot[teamOf(i)]!.consumed += m; }
+          if (want) { count(`spend ${i}`, x, m); count('spend', all, m); charges.set(ref, { who: i, left: m }); bal[i]! -= m; tot[teamOf(i)]!.consumed += m; }
         } else {
           const by = [issuer, guardian, meter, people[i]!][r(4)]!;
           name = r(paused ? 4 : 8) ? 'unpause' : 'pause'; if (!paused && r(3)) name = 'pause';
@@ -198,6 +222,10 @@ describe('AgencyCreditsV3 against a model, random calls', () => {
           assert.deepEqual({ issued, consumed, revoked }, tot[x]);
           assert.equal(issued - consumed - revoked, bal.slice(x * 3, x * 3 + 3).reduce((a, b) => a + b, 0n));
         }
+      }
+      for (const [ref, x] of paid) {
+        const [, account, amount, reversed, shortfall] = await c.read.payments([h(ref)]);
+        assert.deepEqual([account.toLowerCase(), amount, reversed, shortfall], [addr(people[x.who]!).toLowerCase(), x.amount, x.reversed, x.shortfall]);
       }
       for (const [ref, x] of charges) { const [, account, amount] = await c.read.charges([h(ref)]); assert.equal(account.toLowerCase(), addr(people[x.who]!).toLowerCase()); assert.equal(amount, x.left); }
     });

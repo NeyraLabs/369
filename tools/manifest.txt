@@ -19,6 +19,7 @@
 packages/contracts/package.json
 packages/contracts/package-lock.json
 packages/contracts/hardhat.config.ts
+packages/contracts/contracts/README.md
 packages/contracts/tsconfig.json
 packages/contracts/contracts/credits/AgencyCredits.sol
 packages/contracts/contracts/credits/AgencyCreditsV2.sol
@@ -67,8 +68,9 @@ packages/contracts/scripts/registry-set-publishers.ts
 packages/contracts/scripts/registry-v3-admin.ts
 packages/contracts/scripts/rehearse-registry-v3.ts
 packages/contracts/scripts/switch-board-v5.ts
-packages/contracts/scripts/switch-dao-v3.ts
 packages/contracts/scripts/switch-voice-minter-v2.ts
+packages/contracts/scripts/sizes.ts
+packages/contracts/scripts/local/rehearse-credits-v3.ts
 packages/contracts/scripts/lib/config.ts
 packages/contracts/scripts/lib/envFlag.ts
 packages/contracts/scripts/lib/importV2.ts
@@ -81,6 +83,7 @@ packages/contracts/test/AgencyCreditsV2.ts
 packages/contracts/test/AgencyCreditsV3.ts
 packages/contracts/test/ChainInvariants.ts
 packages/contracts/test/DaoChain.ts
+packages/contracts/test/DaoInvariants.ts
 packages/contracts/test/DaoV3.ts
 packages/contracts/test/EpochAnchor.ts
 packages/contracts/test/FoundingKernel.ts

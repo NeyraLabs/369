@@ -117,11 +117,11 @@ export function stepper(pub: PublicClient, send: (raw: Hex) => Promise<unknown>,
     console.log(`  ${name} → block ${r.blockNumber}`);
     return r;
   };
-  const unlanded = (): string[] => Object.keys(rec.steps).filter((k) => rec.steps[k]!.block === undefined);
+  const unlanded = (by?: Address): string[] => Object.keys(rec.steps).filter((k) => rec.steps[k]!.block === undefined && (!by || rec.steps[k]!.from.toLowerCase() === by.toLowerCase()));
   return {
-    /** Lands whatever an earlier run signed and did not see land, before anything new is signed. */
-    async resume(): Promise<void> {
-      for (const name of unlanded().sort((x, y) => rec.steps[x]!.nonce - rec.steps[y]!.nonce)) await land(name);
+    /** Lands whatever an earlier run signed and did not see land, before anything new is signed (`only`: one signer's). */
+    async resume(only?: Address): Promise<void> {
+      for (const name of unlanded(only).sort((x, y) => rec.steps[x]!.nonce - rec.steps[y]!.nonce)) await land(name);
     },
     done: (name: string): boolean => rec.steps[name]?.block !== undefined,
     /** Signs (once, saved before it is sent) and lands one step. `to` null deploys. */
@@ -129,7 +129,7 @@ export function stepper(pub: PublicClient, send: (raw: Hex) => Promise<unknown>,
       const t = rec.steps[name];
       if (t?.block !== undefined) return pub.getTransactionReceipt({ hash: t.hash });
       if (!t) {
-        if (unlanded().length) throw new Error(`${unlanded().join(', ')} signed but not landed: run again`);
+        if (unlanded(signer.address).length) throw new Error(`${unlanded(signer.address).join(', ')} signed but not landed: run again`);
         // read before the nonces, less a margin: a node behind the others may give the nonce, and another the height
         const since = Math.max(0, Number(await pub.getBlockNumber({ cacheTime: 0 })) - 1_000);
         const nonce = await nonceOf(signer.address, 'pending');

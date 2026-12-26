@@ -290,12 +290,32 @@ counts, and casting it again (the same choice too) while the vote is open tries 
 
 ### AgencyCreditsV3, RetiredRole and RetiredGuardian
 
-`credits/AgencyCreditsV3.sol` (661 lines). The rules of `AgencyCreditsV2`, with one pause per role (the contract is
+`credits/AgencyCreditsV3.sol` (788 lines). The rules of `AgencyCreditsV2`, with one pause per role (the contract is
 paused while either holds), `revoke` stopped by a pause and capped at `maxIssue` per window, and an approved next issuer
 barred from joining an agency. An issuer's approval of its successor counts only while that
 issuer holds the role; one in force when a handover is proposed holds until the handover is accepted, cancelled or expired, and
 every handover expires 7 days after the longer delay. A guardian's replacement ends an open handover the issuer did not approve. `credits/RetiredRole.sol` (73 lines) holds two contracts that take over the issuer and
 guardian roles of the old versions and can never use them to issue or resume. `RetiredRole` takes no contract that still holds a credit.
+
+**From a payment to zero.** A role the earlier versions do not have, the **minter** (the billing service's key), turns
+confirmed payments into credits. It can do three things:
+
+| Call | What it does | Bound |
+|---|---|---|
+| `mintPaid(agency, to, amount, payment)` | Mints the credits of one payment. The payment's reference is stored, and a second mint with it reverts `AlreadyPaid` | `mintCap` credits a day |
+| `reversePaid(payment, total)` | Takes back what was refunded or charged back, up to `total` of that payment, counted from its first refund. It burns what the buyer's balance holds and records the rest as `shortfall` | `mintCap` a day, counted apart from minting |
+| `createAgency` | Opens the buyer's agency | 369 new agencies a day |
+
+The issuer proposes the minter and its ceiling together (`proposeMinter`), and they take effect after `changeDelay`
+(`setMinter`). The issuer or the guardian takes the role away at once with `dropMinter`, also while paused. Either pause stops
+`mintPaid` and `reversePaid`.
+
+Invariants to test: a payment mints at most once; for each payment `reversed ≤ amount` and burnt + `shortfall` = `reversed`;
+`totalSupply() == Σ balanceOf`; per agency, issued − revoked − consumed equals the sum of its members' balances; no key
+passes its ceiling within one window (a fixed window: at most twice the ceiling in any 24 hours).
+
+Known limits, by design: credits on a balance are alike, so a refund burns whatever credits the buyer holds; the contract
+cannot know whether a payment was really made, only that the minter says so, within its ceiling.
 
 ### Moving to the successors
 
@@ -310,7 +330,7 @@ of the retired `VoiceMinterV2`, `KernelBoardV5` and first `RegistryAnchor`, wher
 `KernelBoardV6` proposal, the manifest format and both tools must learn the new board's address.
 
 **Deployment order and checks** are in the headers of `packages/contracts/scripts/deploy-registry-v3-drive369.ts`,
-`switch-dao-v3.ts` and `deploy-credits-v3-drive369.ts`. Every deploy script refuses an artifact with an opcode the chain
+and `deploy-credits-v3-drive369.ts`; the DAO's switch script is published once the DAO has moved. Every deploy script refuses an artifact with an opcode the chain
 does not have (`packages/contracts/scripts/lib/shanghai.ts`).
 
 ## TestDRIVE369 and TestDriveFaucet369

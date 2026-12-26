@@ -20,6 +20,15 @@ pragma solidity 0.8.28;
  * - An address the issuer approved as the next issuer can join no agency and become neither meter nor guardian while
  *   that approval counts, so a copied issuer key cannot spoil the safe key by giving it another role before the
  *   guardian proposes it.
+ * - Paid credits have their own role. The minter (the billing service's key) turns a confirmed payment into credits and
+ *   takes them back when the payment is refunded, and can do nothing else: it corrects no issue, sets no limit and
+ *   names no role, so the host that reads payments no longer holds the issuer key. Each payment mints once, by its
+ *   reference, whatever is retried. A reversal burns what the buyer still holds and records what was already spent as
+ *   that payment's shortfall. What it mints and what it takes back stay each under `mintCap` a day. The role starts
+ *   empty, is given like the meter's (proposed, then after changeDelay) and is taken away at once by the issuer or the
+ *   guardian.
+ * - The meter spends at most `maxIssue` credits per ISSUE_WINDOW in all, besides its ceiling per account: a stolen meter
+ *   key cannot empty every account in turn.
  *
  * What v2 added and v3 keeps, so that a stolen key or a bug cannot do lasting harm before anyone can act:
  * - Pause. The issuer or the guardian (an emergency key kept apart) stops issuing, refunding, moving, reclaiming,
@@ -55,9 +64,9 @@ pragma solidity 0.8.28;
  *
  * Roles: the issuer (operator) creates agencies, issues and corrects credits and proposes changes; the guardian pauses,
  * cancels and proposes the next issuer; each agency's admin invites and removes members and moves or takes back its credits; an invited account
- * joins only by accepting, or declines; the meter consumes credits for use. The issuer role changes hands with both
- * keys (above): proposed by the guardian, approved by the issuer, accepted by the new issuer. The issuer, guardian and
- * meter are never members of an agency.
+ * joins only by accepting, or declines; the meter consumes credits for use; the minter issues credits for payments. The issuer role changes hands with both
+ * keys (above): proposed by the guardian, approved by the issuer, accepted by the new issuer. The issuer, guardian, meter and
+ * minter are never members of an agency.
  */
 contract AgencyCreditsV3 {
     string public name;
@@ -74,6 +83,8 @@ contract AgencyCreditsV3 {
     uint256 public constant MAX_DELAY = 2 days;
     /// An issuer handover the issuer did not approve (its key lost) waits this many times changeDelay.
     uint256 public constant LOST_KEY_FACTOR = 7;
+    /// Agencies the minter may open per ISSUE_WINDOW, one for each new buyer.
+    uint256 public constant MAX_OPENED = 369;
 
     address public issuer;
     /// The one open issuer handover (zero: none), proposed by the guardian at issuerProposedAt.
@@ -91,10 +102,14 @@ contract AgencyCreditsV3 {
     uint256 public pausedAt;
     address public guardian;
     address public meter;
+    /// Issues credits for confirmed payments and reverses them (zero: nobody).
+    address public minter;
 
     /// Credits the meter may spend per account per CAP_WINDOW, and the issuer may issue or refund per ISSUE_WINDOW in all.
     uint256 public meterCap;
     uint256 public maxIssue;
+    /// Credits the minter may mint per ISSUE_WINDOW, and, counted apart, take back.
+    uint256 public mintCap;
     /// How long a proposed change waits before it can be carried out.
     uint256 public immutable changeDelay;
 
@@ -123,6 +138,17 @@ contract AgencyCreditsV3 {
     mapping(bytes32 => Charge) public charges;
     uint256 public totalSupply;
 
+    struct Payment {
+        bytes32 agency;
+        address account;
+        uint256 amount; // what was minted for it
+        uint256 reversed; // how much of it was taken back in all, spent credits included
+        uint256 shortfall; // the part of `reversed` that was no longer there to burn
+    }
+
+    /// Payments already turned into credits (account zero: never), by the hash of their reference.
+    mapping(bytes32 => Payment) public payments;
+
     /// The meter's spending in the current window, per account.
     mapping(address => uint256) public capWindowStart;
     mapping(address => uint256) public capUsed;
@@ -133,6 +159,18 @@ contract AgencyCreditsV3 {
     /// What the issuer revoked in the current day (its own window, the same ceiling).
     uint256 public revokeWindowStart;
     uint256 public revokedInWindow;
+
+    /// A day's use of a ceiling.
+    struct Window {
+        uint256 start;
+        uint256 used;
+    }
+
+    /// What the minter minted, took back and opened, and what the meter spent in all, in the current day.
+    Window public mintWindow;
+    Window public reverseWindow;
+    Window public openWindow;
+    Window public spendWindow;
 
     /// Proposed changes: id → the time from which it can be carried out (zero: none).
     mapping(bytes32 => uint256) public readyAt;
@@ -153,6 +191,8 @@ contract AgencyCreditsV3 {
     event Refunded(bytes32 indexed agency, address indexed to, uint256 amount, bytes32 indexed ref, string memo);
     event IssuerChanged(address indexed from, address indexed to);
     event MeterChanged(address indexed from, address indexed to);
+    event MinterChanged(address indexed from, address indexed to, uint256 mintCap);
+    event PaymentReversed(bytes32 indexed agency, address indexed from, bytes32 indexed payment, uint256 burned, uint256 shortfall);
     event GuardianChanged(address indexed from, address indexed to);
     event LimitsChanged(uint256 meterCap, uint256 maxIssue);
     event Paused(address indexed by);
@@ -163,6 +203,7 @@ contract AgencyCreditsV3 {
 
     error NotIssuer();
     error NotMeter();
+    error NotMinter();
     error NotGuardian();
     error NotAgencyAdmin();
     error ZeroAddress();
@@ -180,12 +221,16 @@ contract AgencyCreditsV3 {
     error AdminIsMember();
     error AlreadyCharged();
     error NotCharged();
+    error AlreadyPaid();
+    error NotPaid();
+    error NothingToReverse();
     error RoleIsMember();
     error IsPaused();
     error NotPaused();
     error OverMeterCap();
     error OverMaxIssue();
     error OverMaxRevoke();
+    error OverDayCap();
     error NotProposed();
     error TooEarly();
     error AlreadyProposed();
@@ -292,6 +337,7 @@ contract AgencyCreditsV3 {
     }
 
     function meterChangeId(address meter_) public pure returns (bytes32) { return keccak256(abi.encode('meter', meter_)); }
+    function minterChangeId(address minter_, uint256 mintCap_) public pure returns (bytes32) { return keccak256(abi.encode('minter', minter_, mintCap_)); }
     function guardianChangeId(address guardian_) public pure returns (bytes32) { return keccak256(abi.encode('guardian', guardian_)); }
     function adminChangeId(bytes32 agency, address admin) public pure returns (bytes32) { return keccak256(abi.encode('admin', agency, admin)); }
     function limitsChangeId(uint256 meterCap_, uint256 maxIssue_) public pure returns (bytes32) { return keccak256(abi.encode('limits', meterCap_, maxIssue_)); }
@@ -347,7 +393,7 @@ contract AgencyCreditsV3 {
     /// The issuer's half of a handover: this address may become the issuer if the guardian proposes it. Cannot be undone.
     function approveIssuer(address issuer_) external onlyIssuer {
         if (issuer_ == address(0)) revert ZeroAddress();
-        if (agencyOf[issuer_] != bytes32(0) || issuer_ == meter || issuer_ == guardian || issuer_ == issuer) revert RoleIsMember();
+        if (agencyOf[issuer_] != bytes32(0) || issuer_ == meter || issuer_ == minter || issuer_ == guardian || issuer_ == issuer) revert RoleIsMember();
         if (_approved(issuer_)) revert AlreadyProposed();
         issuerApprovedAt[issuer_] = block.timestamp;
         issuerApprovedInTerm[issuer_] = issuerTerm;
@@ -359,7 +405,7 @@ contract AgencyCreditsV3 {
         if (msg.sender != guardian) revert NotGuardian();
         if (issuer_ == address(0)) revert ZeroAddress();
         if (pendingIssuer != address(0)) revert AlreadyProposed();
-        if (agencyOf[issuer_] != bytes32(0) || issuer_ == meter || issuer_ == guardian || issuer_ == issuer) revert RoleIsMember();
+        if (agencyOf[issuer_] != bytes32(0) || issuer_ == meter || issuer_ == minter || issuer_ == guardian || issuer_ == issuer) revert RoleIsMember();
         pendingIssuer = issuer_;
         issuerProposedAt = block.timestamp;
         // when acceptIssuer opens as things stand now; the issuer's approval, if it comes later, brings it forward
@@ -372,7 +418,7 @@ contract AgencyCreditsV3 {
         if (msg.sender != pendingIssuer) revert NotProposed();
         if (block.timestamp >= _handoverEnds()) revert Expired();
         if (block.timestamp < issuerProposedAt + (issuerHandoverApproved() ? changeDelay : LOST_KEY_FACTOR * changeDelay)) revert TooEarly();
-        if (agencyOf[msg.sender] != bytes32(0) || msg.sender == meter || msg.sender == guardian) revert RoleIsMember();
+        if (agencyOf[msg.sender] != bytes32(0) || msg.sender == meter || msg.sender == minter || msg.sender == guardian) revert RoleIsMember();
         pendingIssuer = address(0);
         issuerProposedAt = 0;
         delete issuerApprovedAt[msg.sender];
@@ -390,9 +436,33 @@ contract AgencyCreditsV3 {
 
     function setMeter(address meter_) external onlyIssuer {
         _carryOut(meterChangeId(meter_));
-        if (agencyOf[meter_] != bytes32(0) || meter_ == issuer || meter_ == guardian || meter_ == pendingIssuer || _approved(meter_)) revert RoleIsMember();
+        if (agencyOf[meter_] != bytes32(0) || meter_ == issuer || meter_ == minter || meter_ == guardian || meter_ == pendingIssuer || _approved(meter_)) revert RoleIsMember();
         emit MeterChanged(meter, meter_);
         meter = meter_;
+    }
+
+    /// The billing service's key and its daily ceiling; a new ceiling for the same key goes the same way.
+    function proposeMinter(address minter_, uint256 mintCap_) external onlyIssuer {
+        if (minter_ == address(0)) revert ZeroAddress();
+        if (mintCap_ == 0) revert ZeroAmount();
+        _propose(minterChangeId(minter_, mintCap_), 'minter', abi.encode(minter_, mintCap_));
+    }
+
+    function setMinter(address minter_, uint256 mintCap_) external onlyIssuer {
+        _carryOut(minterChangeId(minter_, mintCap_));
+        if (agencyOf[minter_] != bytes32(0) || minter_ == issuer || minter_ == meter || minter_ == guardian || minter_ == pendingIssuer || _approved(minter_)) revert RoleIsMember();
+        emit MinterChanged(minter, minter_, mintCap_);
+        minter = minter_;
+        mintCap = mintCap_;
+    }
+
+    /// Takes the minter's role away at once (its key copied, billing switched off), also while paused.
+    function dropMinter() external {
+        if (msg.sender != issuer && msg.sender != guardian) revert NotGuardian();
+        if (minter == address(0)) revert ZeroAddress();
+        emit MinterChanged(minter, address(0), 0);
+        minter = address(0);
+        mintCap = 0;
     }
 
     function proposeGuardian(address guardian_) external onlyIssuer {
@@ -413,7 +483,7 @@ contract AgencyCreditsV3 {
         _carryOut(id);
         delete guardianProposed[id];
         if (pendingIssuer != address(0)) _dropHandover();
-        if (agencyOf[guardian_] != bytes32(0) || guardian_ == issuer || guardian_ == meter || guardian_ == pendingIssuer || _approved(guardian_)) revert RoleIsMember();
+        if (agencyOf[guardian_] != bytes32(0) || guardian_ == issuer || guardian_ == meter || guardian_ == minter || guardian_ == pendingIssuer || _approved(guardian_)) revert RoleIsMember();
         emit GuardianChanged(guardian, guardian_);
         guardian = guardian_;
     }
@@ -453,8 +523,10 @@ contract AgencyCreditsV3 {
 
     // ── issuer ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-    /// A new agency with its admin, who is its first member.
-    function createAgency(bytes32 agency, address admin, string calldata label) external onlyIssuer whenNotPaused {
+    /// A new agency with its admin, who is its first member: by the issuer, or by the minter for a new buyer.
+    function createAgency(bytes32 agency, address admin, string calldata label) external whenNotPaused {
+        if (msg.sender == minter) _count(openWindow, 1, MAX_OPENED);
+        else if (msg.sender != issuer) revert NotIssuer();
         if (agency == bytes32(0)) revert UnknownAgency();
         if (admin == address(0)) revert ZeroAddress();
         if (agencies[agency].admin != address(0)) revert AgencyExists();
@@ -468,13 +540,7 @@ contract AgencyCreditsV3 {
     function issue(bytes32 agency, address to, uint256 amount, string calldata memo) external onlyIssuer whenNotPaused {
         if (amount == 0) revert ZeroAmount();
         _countIssue(amount);
-        if (agencies[agency].admin == address(0)) revert UnknownAgency();
-        if (agencyOf[to] != agency) revert NotMember();
-        agencies[agency].issued += amount;
-        balanceOf[to] += amount;
-        totalSupply += amount;
-        emit Issued(agency, to, amount, memo);
-        emit Transfer(address(0), to, amount);
+        _mint(agency, to, amount, memo);
     }
 
     /**
@@ -512,6 +578,48 @@ contract AgencyCreditsV3 {
         agencies[agency].revoked += amount;
         emit Revoked(agency, from, amount, memo);
         emit Transfer(from, address(0), amount);
+    }
+
+    // ── minter ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// Credits for a payment that has been confirmed. `payment` is its reference, minted once and never again, reversed
+    /// or not: `Issued` carries it as the memo.
+    function mintPaid(bytes32 agency, address to, uint256 amount, string calldata payment) external whenNotPaused {
+        if (msg.sender != minter) revert NotMinter();
+        if (amount == 0) revert ZeroAmount();
+        if (bytes(payment).length == 0) revert ZeroRef();
+        bytes32 id = keccak256(bytes(payment));
+        if (payments[id].account != address(0)) revert AlreadyPaid();
+        _count(mintWindow, amount, mintCap);
+        payments[id] = Payment({agency: agency, account: to, amount: amount, reversed: 0, shortfall: 0});
+        _mint(agency, to, amount, payment);
+    }
+
+    /**
+     * Takes back a payment that was refunded or lost to a dispute. `total` is how much of it is taken back in all, not
+     * the step: the same call sent twice reverses once, and a second partial refund names the new sum. Burns what the
+     * buyer's account still holds (the agency admin's, if that account has left); what was already spent cannot be
+     * burnt and is recorded as the payment's shortfall, for the operator to settle.
+     */
+    function reversePaid(string calldata payment, uint256 total) external whenNotPaused {
+        if (msg.sender != minter) revert NotMinter();
+        bytes32 id = keccak256(bytes(payment));
+        Payment storage p = payments[id];
+        if (p.account == address(0)) revert NotPaid();
+        if (total > p.amount) revert InsufficientCredits();
+        if (total <= p.reversed) revert NothingToReverse();
+        uint256 amount = total - p.reversed;
+        _count(reverseWindow, amount, mintCap);
+        bytes32 agency = p.agency;
+        address from = agencyOf[p.account] == agency ? p.account : agencies[agency].admin;
+        uint256 burned = balanceOf[from] < amount ? balanceOf[from] : amount;
+        p.reversed = total;
+        p.shortfall += amount - burned;
+        balanceOf[from] -= burned;
+        totalSupply -= burned;
+        agencies[agency].revoked += burned;
+        emit PaymentReversed(agency, from, id, burned, amount - burned);
+        if (burned != 0) emit Transfer(from, address(0), burned);
     }
 
     // ── agency admin ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -590,7 +698,7 @@ contract AgencyCreditsV3 {
 
     /**
      * Spends an account's credits for use of a service (`service` names it, `ref` identifies the usage record). Each
-     * record is charged once; at most meterCap per account per CAP_WINDOW.
+     * record is charged once; at most meterCap per account per CAP_WINDOW, and maxIssue in all per ISSUE_WINDOW.
      */
     function consume(address account, uint256 amount, string calldata service, bytes32 ref) external whenNotPaused {
         if (msg.sender != meter) revert NotMeter();
@@ -606,12 +714,31 @@ contract AgencyCreditsV3 {
         }
         if (capUsed[account] + amount > meterCap) revert OverMeterCap();
         capUsed[account] += amount;
+        _count(spendWindow, amount, maxIssue);
         charges[ref] = Charge({agency: agency, account: account, amount: amount});
         balanceOf[account] -= amount;
         totalSupply -= amount;
         agencies[agency].consumed += amount;
         emit Consumed(agency, account, ref, amount, service);
         emit Transfer(account, address(0), amount);
+    }
+
+    /// Counts `amount` toward a day's ceiling.
+    function _count(Window storage w, uint256 amount, uint256 cap) private {
+        if (block.timestamp >= w.start + ISSUE_WINDOW) (w.start, w.used) = (block.timestamp, 0);
+        if (w.used + amount > cap) revert OverDayCap();
+        w.used += amount;
+    }
+
+    /// @dev Credits into a member's account; the caller has counted them toward its own ceiling.
+    function _mint(bytes32 agency, address to, uint256 amount, string calldata memo) private {
+        if (agencies[agency].admin == address(0)) revert UnknownAgency();
+        if (agencyOf[to] != agency) revert NotMember();
+        agencies[agency].issued += amount;
+        balanceOf[to] += amount;
+        totalSupply += amount;
+        emit Issued(agency, to, amount, memo);
+        emit Transfer(address(0), to, amount);
     }
 
     /// Counts credits the issuer brings into being (issued or refunded) toward this ISSUE_WINDOW's maxIssue.
@@ -646,7 +773,7 @@ contract AgencyCreditsV3 {
      * accepted invitation, an admin change), a copied issuer key cannot use it to bar the safe key from the role.
      */
     function _enrol(bytes32 agency, address account) private {
-        if (account == issuer || account == meter || account == guardian || account == pendingIssuer || _approved(account)) revert RoleIsMember();
+        if (account == issuer || account == meter || account == minter || account == guardian || account == pendingIssuer || _approved(account)) revert RoleIsMember();
         agencyOf[account] = agency;
         delete inviteOf[account];
         emit MemberAdded(agency, account);

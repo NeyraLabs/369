@@ -5,7 +5,7 @@
 | Item | Value |
 |---|---|
 | Source repository | DRIVE369 monorepo (private), exported to this repository |
-| Commit | the one in [`SOURCE_COMMIT`](../SOURCE_COMMIT); pre-freeze review snapshot of 2026-12-24, pinned again at code freeze. Line counts below were taken at this commit |
+| Commit | the one in [`SOURCE_COMMIT`](../SOURCE_COMMIT); pre-freeze review snapshot of 2026-12-26, pinned again at code freeze. Line counts below were taken at this commit |
 | Export list | [`tools/manifest.txt`](../tools/manifest.txt) (export script: `tools/export.sh`) |
 | Path convention | Every file keeps its monorepo path, so a `path:line` here equals the same `path:line` in the monorepo at the pinned commit |
 
@@ -71,20 +71,21 @@ replace or retire contracts in the table above when deployed, and their deployme
 
 | Path | LOC | nSLOC | EVM target | Status |
 |---|---:|---:|---|---|
-| `packages/contracts/contracts/credits/AgencyCreditsV3.sol` | 661 | 449 | shanghai | Built · tested, not deployed (replaces AgencyCreditsV2) |
+| `packages/contracts/contracts/credits/AgencyCreditsV3.sol` | 788 | 536 | shanghai | Built · tested, not deployed (replaces AgencyCreditsV2) |
 | `packages/contracts/contracts/credits/RetiredRole.sol` (`RetiredRole`, `RetiredGuardian`) | 73 | 36 | shanghai | Built · tested, not deployed (retires v1/v2 issuer and guardian roles) |
 | `packages/contracts/contracts/governance/VoiceMinterV3.sol` | 506 | 379 | shanghai | Built · tested, not deployed (replaces VoiceMinterV2) |
 | `packages/contracts/contracts/economy/KernelBoardV6.sol` | 888 | 705 | shanghai | Built · tested, not deployed (replaces KernelBoardV5) |
 | `packages/contracts/contracts/RegistryAnchorV3.sol` | 312 | 228 | shanghai | Built · tested, deployed 2026-12-24, 0 checkpoints (replaces RegistryAnchor) |
 | `packages/contracts/contracts/governance/RegistryTimelock.sol` | 34 | 19 | shanghai | Live since 2026-12-24 (72 h admin of RegistryAnchorV3) |
-| **Total** | **2,474** | **≈1,816** | | |
+| **Total** | **2,601** | **≈1,903** | | |
 
 Their deployment and switch scripts (priority 2): `scripts/deploy-credits-v3-drive369.ts` (435 / 316),
-`scripts/deploy-registry-v3-drive369.ts` (221 / 162), `scripts/switch-dao-v3.ts` (577 / 453),
+`scripts/deploy-registry-v3-drive369.ts` (221 / 162),
 `scripts/registry-v3-admin.ts` (168 / 117), `scripts/rehearse-registry-v3.ts` (211 / 161), and the libraries
 `scripts/lib/shanghai.ts` (opcode and size guard, 116 / 67), `scripts/lib/registryV3.ts` (139 / 94),
 `scripts/lib/importV2.ts` (40 / 23), `scripts/lib/signedSteps.ts` (171 / 121), all under `packages/contracts/`.
-`contracts/test/SafeMock.sol` is a test stand-in, not in scope.
+The script that moves the DAO to `VoiceMinterV3` and `KernelBoardV6` is published once that move is done; an auditor gets it
+on request. `contracts/test/SafeMock.sol` is a test stand-in, not in scope.
 
 Compiler settings: `packages/contracts/hardhat.config.ts:11-40` (default `cancun`; every contract for chain 6290369 except the
 first `RegistryAnchor` is overridden to `shanghai`). Hardhat 3, OpenZeppelin Contracts 5.6.1 (`packages/contracts/package.json`).

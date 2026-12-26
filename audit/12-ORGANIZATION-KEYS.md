@@ -116,7 +116,7 @@ An issuer or guardian that is a Safe needs several people for each of these.
 
 ### Not covered yet
 
-- The DAO's switch script (`switch-dao-v3.ts`) has no oversight Safe: it makes each signer a canceller and refuses other
+- The DAO's switch script (published once the DAO has moved) has no oversight Safe: it makes each signer a canceller and refuses other
   cancellers in its final check. An organisation that runs the DAO contracts needs that added. **Not built.**
 - No script sends the cancellation from an oversight Safe. Its holders call `cancel(id)` on the timelock through their own Safe
   tool; `registry-v3-admin.ts status` prints the id. The contracts' part of this is **Tested**.

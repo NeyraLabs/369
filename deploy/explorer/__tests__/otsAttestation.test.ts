@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { bitcoinGap, bitcoinStampRow, headerBackoff, headersToFetch, proofMayBeWriting, bitcoinStampVerdict, readStampIndex, stampIndexEntry, STAMP_INDEX_GENESIS } from '../chain.mjs';
+import { bitcoinGap, bitcoinState, stampsStarting, bitcoinStampRow, headerBackoff, headersToFetch, proofMayBeWriting, bitcoinStampVerdict, readStampIndex, stampIndexEntry, STAMP_INDEX_GENESIS } from '../chain.mjs';
 // what server.mjs loads from the pq.mjs bundle, from its source
 import { bitcoinStampCheck, parseOtsProof } from '../pq.src.mjs';
 
@@ -120,5 +120,23 @@ describe('which Bitcoin headers are fetched, and when a proof is still being wri
     expect(proofMayBeWriting(1_000_000, 1_000_000 + 119_000)).toBe(true);
     expect(proofMayBeWriting(1_000_000, 1_000_000 + 121_000)).toBe(false);
     expect(proofMayBeWriting(Number.NaN, 0)).toBe(false);
+  });
+});
+
+describe('the state right after a start', () => {
+  const calm = { failures: 0, broken: false, late: false, starting: false };
+  it('reads "starting", not a mismatch or late, while the files are read for the first time', () => {
+    expect(bitcoinState({ ...calm, starting: true })).toBe('starting');
+    expect(bitcoinState(calm)).toBe('running');
+    expect(bitcoinState({ ...calm, late: true })).toBe('stale');
+  });
+  it('never hides a stamp that does not hold or a broken index', () => {
+    expect(bitcoinState({ ...calm, failures: 1, starting: true })).toBe('mismatch');
+    expect(bitcoinState({ ...calm, broken: 3, starting: true })).toBe('mismatch');
+  });
+  it('excuses nothing after the first round, or when that round does not end', () => {
+    expect(stampsStarting(false, 1000)).toBe(true);
+    expect(stampsStarting(true, 1000)).toBe(false);
+    expect(stampsStarting(false, 5 * 60_000)).toBe(false);
   });
 });
